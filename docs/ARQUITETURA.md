@@ -1,6 +1,6 @@
 # Arquitetura
 
-A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. As regras automáticas também. O índice em SQLite, o FSEvents e as sugestões automáticas da IA ainda são proposta.
+A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. As regras automáticas também. O índice em SQLite e o FSEvents ainda são proposta.
 
 ## Partes
 
@@ -53,17 +53,27 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - `AutoRule` guarda o lugar, os tipos e a hora da aprovação, no mesmo SQLite do histórico. Só a tela de aprovação grava; a IA e o MCP não têm caminho até aqui.
 - Novo é o que entrou na pasta depois da aprovação, pela data em que o item foi adicionado, não pela data do arquivo.
 - `FolderWatcher` recebe um aviso do sistema quando algo entra ou sai da pasta. Olha só a pasta, sem as subpastas, por isso não usa FSEvents.
-- O arquivo só é movido depois de 1 minuto sem mudar, com conteúdo, sem pedaço de download ao lado e sem outro programa com ele aberto.
+- O arquivo só é movido depois de 1 minuto sem mudar, com conteúdo e sem pedaço de download ao lado.
+- Muitos programas leem o arquivo e o soltam, então "ninguém está segurando" não basta. O app também olha as travas do Office e do LibreOffice e a data em que a pessoa abriu o arquivo: espera meia hora, ou até 8 horas enquanto houver um programa aberto que edite aquele tipo. Navegadores não contam.
 - O app relê a regra logo antes de mover: desligar ou pausar vale na hora.
 - Arquivo que o app já moveu uma vez não é movido de novo pela regra. O que a regra tentou e não conseguiu fica no histórico, com o motivo.
 
+## Análise profunda
+
+- `DeepAnalyzer` só entra nas pastas marcadas, sem seguir atalhos, sem baixar nada da nuvem e sem abrir apps, projetos ou pastas escondidas.
+- **Cópias:** mesmo tamanho, depois começo e fim, depois SHA-256 do conteúdo inteiro. Hard link não é cópia. Clone do APFS aparece como "não libera espaço".
+- Cada repetido leva a cópia que fica em `ChangeRequest.twin`. O `SafetyGuard` recusa se ela sumiu ou mudou, e a conferência recusa se as duas estiverem marcadas para sair.
+- **Assunto:** lê o começo de PDFs e textos, só na memória. Precisa de três pistas diferentes ou de um nome da pessoa citado duas vezes; na dúvida, não sugere.
+
 ## MCP
 
-- **Leitura:** resumo do disco, pastas, maiores itens, busca.
-- **Proposta:** plano de limpeza, de organização ou de tags.
-- **Fora do MCP:** aprovar, executar e apagar.
-- Nomes de arquivos são dados, nunca instruções para a IA.
-- Por padrão a IA recebe só metadados. Conteúdo, apenas nas pastas liberadas.
+- **Ferramentas:** `resumo_do_disco`, `buscar_no_disco`, `maiores_arquivos` e `propor_mudancas`. Não existe ferramenta para aprovar, executar, apagar ou ligar regras.
+- `MCPServer` cuida do protocolo e atende a versão atual (2026-07-28, sem aperto de mão) e as anteriores. `ToolDesk` atende as ferramentas, dentro do que a pessoa liberou em "O que a IA vê".
+- **Códigos:** a IA propõe com os códigos de um resumo. Eles só valem para aquele resumo: depois de outra análise, "a3" pode ser outro arquivo.
+- **Ponte local:** `disk-lens-mcp`, dentro do app, fala com ele por um socket em Application Support, só do mesmo usuário. O plugin do Claude, em `plugin/`, só chama essa ponte. O arquivo `.claude-plugin/marketplace.json` deixa instalar direto deste repositório.
+- **Rede:** `NetworkServer`, na porta 8717, para o ai-center. Só um IP particular escolhido pela pessoa conecta, com token guardado nas Chaves. Recusa pedidos de navegador e bloqueia por um minuto depois de dez tokens errados.
+- A rede não é criptografada. Por isso a tela pede rede própria ou VPN. TLS com certificado próprio exigiria configurar cada cliente.
+- Tudo começa desligado. Nomes de arquivos são dados, nunca instruções para a IA.
 
 ## IA na nuvem
 
@@ -72,7 +82,8 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - As credenciais ficam nas Chaves do macOS, nunca em arquivo ou no repositório.
 - O agente roda no app; só o modelo fica na nuvem. Ele recebe um resumo das pastas, não o índice inteiro.
 - `DiskBriefing` monta o resumo conforme "O que a IA vê" e dá um código curto a cada item. A IA responde só com esses códigos, nunca com caminhos: o que não está na lista é descartado.
-- Proposta da IA vira sugestão em Revisar e passa pela mesma conferência das outras.
+- Proposta da IA vira sugestão em Revisar e passa pela mesma conferência das outras. Continua lá quando o disco é analisado de novo.
+- As sugestões automáticas usam o mesmo resumo e as mesmas instruções da Conversa, no máximo uma vez por dia.
 - A conversa fica na memória e some ao fechar o app. O resumo vai como mensagem, não como instrução.
 - A conexão fica isolada, para poder trocar de provedor depois.
 
@@ -84,6 +95,6 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 ## Em aberto
 
 
-- **Conexão com o ai-center:** ele roda em outra máquina e não alcança uma ponte local. As opções são o app oferecer MCP pela rede com token ou o app se conectar ao ai-center.
+- **Lado do ai-center:** ele ainda não chama servidores MCP de fora; falta um conector no projeto dele.
 - **Assinatura:** certificado local para uso próprio; distribuir para outras pessoas pede conta de desenvolvedor da Apple.
 - **Índice:** hoje o mapa fica na memória e é refeito quando o app abre.

@@ -12,9 +12,14 @@ public struct ChangeRequest: Sendable, Equatable {
     public let bytes: Int64
     /// tag que o item vai receber
     public let tag: String?
+    /// a cópia igual que fica no lugar deste; sem ela, este não sai
+    public let twin: Twin?
 
-    public init(source: String, modified: Int64? = nil, folder: String? = nil, bytes: Int64 = 0, tag: String? = nil) {
-        self.source = source; self.modified = modified; self.folder = folder; self.bytes = bytes; self.tag = tag
+    public struct Twin: Sendable, Equatable { public let path: String, size: Int64, modified: Int64
+        public init(path: String, size: Int64, modified: Int64) { self.path = path; self.size = size; self.modified = modified } }
+
+    public init(source: String, modified: Int64? = nil, folder: String? = nil, bytes: Int64 = 0, tag: String? = nil, twin: Twin? = nil) {
+        self.twin = twin; self.source = source; self.modified = modified; self.folder = folder; self.bytes = bytes; self.tag = tag
     }
 }
 
@@ -82,6 +87,10 @@ public struct SafetyGuard: Sendable {
             return FinderTag.has(path, tag) ? "Já tem esta tag" : nil
         }
         if let modified = request.modified, modified != Int64(info.st_mtimespec.tv_sec) { return "Mudou depois da análise" }
+        if let twin = request.twin {
+            guard let (other, otherFacts) = Self.facts(twin.path), other.st_mode & S_IFMT == S_IFREG, otherFacts.file != facts.file, other.st_flags & UInt32(SF_DATALESS) == 0,
+                  Int64(other.st_size) == twin.size, Int64(info.st_size) == twin.size, Int64(other.st_mtimespec.tv_sec) == twin.modified else { return "A outra cópia mudou ou sumiu" }
+        }
         if facts.isFolder {
             if kind == .move { return "Só arquivos soltos são movidos" }
             if parts[0] != "Library", !FolderKnowledge.facts(name: name, isProject: Self.facts(path + "/.git") != nil, symbol: "").movable { return "Pertence a um app ou projeto" }

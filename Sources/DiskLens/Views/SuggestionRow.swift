@@ -60,7 +60,7 @@ private struct ItemPicker: View {
                 Spacer()
                 Text(item.kind == .move ? "Clique no destino para trocar" : "\(ByteText.count(item.selected.count, "marcado", "marcados"))").detail()
             }
-            if item.count > 7 { ScrollView { rows }.frame(height: 7 * 42) } else { rows }
+            if item.count > 7 { ScrollView { rows }.frame(height: 7 * (item.changes[0].twin == nil ? 42 : 56)) } else { rows }
         }
         .padding(.trailing, 8)
     }
@@ -73,11 +73,12 @@ private struct ItemPicker: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text((change.source as NSString).lastPathComponent).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                             Text((change.source as NSString).deletingLastPathComponent.short).detail(11).lineLimit(1).truncationMode(.middle)
+                            if let twin = change.twin { Text("Fica: \(twin.path.short)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.good).lineLimit(1).truncationMode(.middle) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .toggleStyle(CheckRow())
-                    if item.kind == .move { DestinationButton(item: item, change: change) } else { Text(change.tag.map { "recebe \($0)" } ?? ByteText.size(change.bytes)).detail().fixedSize() }
+                    if item.kind == .move { DestinationButton(item: item, change: change) } else { Text(change.tag.map { "recebe \($0)" } ?? (change.twin != nil && change.bytes == 0 ? "não libera espaço" : ByteText.size(change.bytes))).detail().fixedSize() }
                 }
                 .frame(minHeight: 42)
                 .contextMenu { Button("Mostrar no Finder") { AppModel.reveal([change.source]) } }

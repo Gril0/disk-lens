@@ -54,7 +54,7 @@ struct ApprovalView: View {
                 Label(warning, systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.orangeText).fixedSize(horizontal: false, vertical: true)
             }
             ItemLines(lines: step.allowed.map { change in
-                (change.source.short, change.tag.map { "recebe a tag \($0)" } ?? change.folder.map { "vai para \($0.short)" } ?? ByteText.size(change.bytes))
+                (change.source.short, change.tag.map { "recebe a tag \($0)" } ?? change.folder.map { "vai para \($0.short)" } ?? change.twin.map { "fica \($0.path.short)" } ?? ByteText.size(change.bytes))
             }, limit: 6)
             if !step.blocked.isEmpty {
                 Text("Vão ficar como estão").font(.system(size: 13, weight: .bold)).padding(.top, 2)

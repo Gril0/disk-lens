@@ -213,6 +213,7 @@ enum DevTools {
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
                 try await testOld(model, home)
+                try await testDeep(model, home, photos)
                 try await testSearch(model, home, photos)
                 try await testChoices(model, home, photos)
                 try await testRule(model, home, photos)
@@ -233,6 +234,47 @@ enum DevTools {
         check("arquivo com data antiga que acabou de chegar não é \"sem uso\"", !model.suggestions.filter(\.isPersonal).flatMap(\.paths).contains(file) && model.groups["Downloads"]?.flatMap(\.files).contains { $0.source == file } == true)
         try FileManager.default.removeItem(atPath: file)
         await scan(model)
+    }
+
+    /// Acha uma cópia, respeita as pastas escolhidas e nunca deixa saírem as duas.
+    private static func testDeep(_ model: AppModel, _ home: String, _ photos: URL?) async throws {
+        let manager = FileManager.default, keep = home + "/Documents/Escola/lista.pdf", copy = home + "/Downloads/lista (1).pdf", secret = home + "/Movies/lista.pdf", note = home + "/Documents/Escola/anotacoes.txt"
+        try manager.createDirectory(atPath: home + "/Documents/Escola", withIntermediateDirectories: true)
+        for path in [keep, copy, secret] { try Data(repeating: 9, count: 60_000).write(to: URL(fileURLWithPath: path)) }
+        try Data("O professor da disciplina marcou a prova.".utf8).write(to: URL(fileURLWithPath: note))
+        await scan(model)
+        if let photos, let report = model.report {
+            var options = DeepAnalyzer.Options(); options.folders = [home + "/Documents/Escola"]
+            for dark in [false, true] { await save(DeepView(report: report, options: options).environment(model), CGSize(width: 600, height: 660), dark, photos, "profunda\(dark ? "-escuro" : "")") }
+        }
+        var options = DeepAnalyzer.Options()
+        options.folders = [home + "/Documents/Escola"]; options.loose = [home + "/Downloads"]; options.readsText = true
+        model.startDeep(options)
+        while model.deepProgress != nil { try await Task.sleep(for: .milliseconds(30)) }
+        try await Task.sleep(for: .milliseconds(100))
+        let item = model.suggestions.first { $0.id == "extra-copias" }
+        check("achou a cópia só nas pastas escolhidas, sem marcar", item?.changes.first { $0.source == copy }?.twin?.path == keep && item?.paths.contains(secret) == false && item?.isOn == false)
+        check("sugeriu a tag pelo texto, com o nome que a pessoa prefere", model.suggestions.contains { $0.id.hasPrefix("extra-conteudo-") && $0.paths == [note] && $0.changes[0].tag == model.tagPreferences.name(for: "Faculdade") })
+        await scan(model)
+        check("nova análise não perde o que a profunda achou", model.suggestions.contains { $0.id == "extra-copias" })
+        for index in model.suggestions.indices { model.suggestions[index].pickOnly(model.suggestions[index].id == "extra-copias" ? [copy] : []) }
+        if let photos {
+            model.screen = .analysis
+            await save(Shell().environment(model), CGSize(width: 1280, height: 1100), false, photos, "profunda-resultado")
+            await save(ReviewView(opened: "extra-copias").environment(model), CGSize(width: 1056, height: 860), false, photos, "profunda-revisar")
+        }
+        // a pessoa marca também a que ficaria
+        model.suggestions.append(Suggestion(id: "teste-dupla", kind: .trash, title: "A outra", reason: "", changes: [ChangeRequest(source: keep)], isOn: true))
+        model.prepareApproval()
+        while model.preview == nil { try await Task.sleep(for: .milliseconds(30)) }
+        check("com as duas marcadas, uma sempre fica", model.preview?.steps.flatMap(\.allowed).map(\.source) == [keep] && model.preview?.steps.flatMap(\.blocked).map(\.path) == [copy])
+        model.preview = nil
+        for path in [copy, secret] { try manager.removeItem(atPath: path) }
+        try manager.removeItem(atPath: home + "/Documents/Escola")
+        await scan(model)
+        try await Task.sleep(for: .milliseconds(200))
+        check("o que sumiu do disco sai de Revisar", !model.suggestions.flatMap(\.paths).contains { [copy, note].contains($0) })
+        for item in model.suggestions where item.isExtra { model.dismiss(item.id) }
     }
 
     private static func testSearch(_ model: AppModel, _ home: String, _ photos: URL?) async throws {

@@ -109,6 +109,9 @@ final class AppModel {
     /// como foi a última vez
     private(set) var aloneStatus = ""
     @ObservationIgnored private var aloneTask: Task<Void, Never>?
+    private(set) var deepProgress: DeepAnalyzer.Progress?
+    private(set) var deepResult: DeepAnalyzer.Result?
+    @ObservationIgnored private var deep: DeepAnalyzer?
     private(set) var access: AccessStatus = .unknown
     var isOnboarded: Bool { didSet { UserDefaults.standard.set(isOnboarded, forKey: "boasVindasFeitas") } }
 
@@ -477,12 +480,14 @@ final class AppModel {
         let steps = order.flatMap { kind in chosen.filter { $0.kind == kind } }.map { item in
             (item, item.selected.filter { seen.insert(($0.tag.map { "\($0)|" } ?? "") + $0.source).inserted })
         }
+        // uma cópia só sai se a que fica não estiver saindo na mesma aprovação
+        let leaving = Set(steps.filter { $0.0.kind == .trash }.flatMap(\.1).map(\.source))
         let editsVideo = editsVideo
         Task {
             preview = await Task.detached(priority: .userInitiated) {
                 ChangePreview(steps: steps.compactMap { item, changes in
                     guard !changes.isEmpty else { return nil }
-                    let checked = changes.map { ($0, executor.safety.problem($0, item.kind)) }
+                    let checked = changes.map { change in (change, change.twin.map { leaving.contains($0.path) } == true ? "A outra cópia também está marcada para sair" : executor.safety.problem(change, item.kind)) }
                     return .init(suggestion: item, allowed: checked.filter { $0.1 == nil }.map(\.0), blocked: checked.compactMap { change, problem in problem.map { (change.source, $0) } },
                                  warning: Self.warning(item, changes, editsVideo))
                 })
@@ -558,6 +563,33 @@ final class AppModel {
         guard let store else { return }
         do { history = try store.records() } catch { alert = "Não consegui ler o histórico. (\(error))" }
     }
+
+    // MARK: análise profunda
+
+    /// Lê só as pastas escolhidas. O que achar entra em Revisar, desmarcado.
+    func startDeep(_ options: DeepAnalyzer.Options) {
+        guard deep == nil, !options.isEmpty else { return }
+        let analyzer = DeepAnalyzer(options, home: home, preferences: tagPreferences)
+        deep = analyzer
+        deepResult = nil
+        deepProgress = analyzer.progress
+        Task {
+            let ticker = Task { while !Task.isCancelled { deepProgress = analyzer.progress; try? await Task.sleep(for: .milliseconds(150)) } }
+            let result = await Task.detached(priority: .utility) { analyzer.run() }.value
+            ticker.cancel()
+            deep = nil
+            deepProgress = nil
+            guard !result.isCancelled else { return }
+            deepResult = result
+            suggestions.removeAll { $0.id.hasPrefix("extra-") }
+            let known = Set(suggestions.filter { $0.kind == .tag }.flatMap(\.changes).map { "\($0.source)|\($0.tag?.lowercased() ?? "")" })
+            suggestions += result.suggestions { FinderTag.read($0) }.compactMap { item in
+                item.kind == .tag ? item.without(Set(item.changes.filter { known.contains("\($0.source)|\($0.tag?.lowercased() ?? "")") }.map(\.source))) : item
+            }
+        }
+    }
+
+    func cancelDeep() { deep?.cancel() }
 
     // MARK: regras automáticas
 

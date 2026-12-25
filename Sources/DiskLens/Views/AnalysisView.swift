@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AnalysisView: View {
     @Environment(AppModel.self) private var model
+    @State private var isChoosing = false
 
     var body: some View {
         Page(title: "Análise", subtitle: "Do mais rápido ao mais profundo, só lendo") {
@@ -35,7 +36,13 @@ struct AnalysisView: View {
                     Divider()
                     level("square.grid.2x2.fill", .orange, "Detalhe", "Sobras, instaladores, caches, arquivos grandes e antigos", done ? "Pronto" : "A seguir", done ? Theme.good : Theme.secondary)
                     Divider()
-                    level("scope", .violet, "Profundo", "Duplicados e conteúdo, só onde você escolher", "Em construção", Theme.secondary)
+                    HStack(spacing: 14) {
+                        Tile(symbol: "scope", hue: .violet, size: 38)
+                        VStack(alignment: .leading, spacing: 1) { Text("Profundo").font(.system(size: 15, weight: .semibold)); Text("Cópias iguais e assunto pelo texto, só onde você escolher").detail() }
+                        Spacer(minLength: 8)
+                        Button("Escolher pastas") { isChoosing = true }.buttonStyle(Pill(kind: .soft(Theme.violetSoft, Theme.violetText), height: 34)).fixedSize().disabled(!done || model.deepProgress != nil)
+                    }
+                    .padding(.vertical, 10)
                 }
                 Card {
                     Text("Cobertura").title()
@@ -54,9 +61,13 @@ struct AnalysisView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            DeepCard().fixedSize(horizontal: false, vertical: true)
             if let report = model.report, !report.bigFiles.isEmpty { biggest(report) }
         }
+        .sheet(isPresented: $isChoosing) { if let report = model.report { DeepView(report: report) } }
     }
+
+    private var done: Bool { model.report != nil }
 
     private func biggest(_ report: DiskReport) -> some View {
         Card(spacing: 8) {
@@ -87,7 +98,6 @@ struct AnalysisView: View {
         }
     }
 
-    private var done: Bool { model.report != nil }
     private var headline: String { model.isScanning ? "Mapeando o disco" : done ? "Mapa pronto" : "Pronto para analisar" }
     private var detail: String {
         if let progress = model.progress { return "\(ByteText.count(progress.items)) itens · \(progress.folder.isEmpty ? "começando" : progress.folder)" }

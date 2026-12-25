@@ -17,7 +17,17 @@ App nativo e local para macOS que analisa o disco, ajuda a limpar e organiza pas
 - Conversa com o ChatGPT, com a sua conta e o seu plano, e recebe propostas para revisar.
 - Fica na barra de menus; o Dock só aparece com a janela aberta.
 
-Ainda em construção: sugestões automáticas da IA, plugin do Claude e análise profunda.
+- Acha cópias iguais e sugere tags pelo texto dos arquivos, só nas pastas que você escolher e sem nada sair do Mac.
+- Recebe propostas do ChatGPT depois da análise, do Claude pelo plugin e de outro computador seu pela rede. Tudo vem desligado, e nada é aprovado sem você.
+
+## Plugin do Claude
+
+Com o Disk Lens instalado, rode uma vez no Terminal e depois ligue a chave do Claude em Conexões:
+
+```
+claude plugin marketplace add Gril0/disk-lens
+claude plugin install disk-lens@disk-lens
+```
 
 ### Instalar a beta
 
