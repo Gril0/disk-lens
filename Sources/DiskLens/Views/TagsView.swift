@@ -18,7 +18,9 @@ struct TagsView: View {
         } content: {
             if !ideas.isEmpty { suggestions }
             if let tag = tags.first(where: { $0.name == name }) ?? tags.first {
-                HStack(spacing: 14) { ForEach(tags.prefix(6), id: \.name) { tagButton($0.name, $0.items.count, $0.name == tag.name) }; Spacer(minLength: 0) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 14) {
+                    ForEach(tags, id: \.name) { tagButton($0.name, $0.items.count, $0.name == tag.name) }
+                }
                 list(tag.name, tag.items.filter { kind == nil || $0.kind == kind })
             } else {
                 Card {
@@ -32,6 +34,8 @@ struct TagsView: View {
                 }
             }
         }
+        // com a tela aberta, acompanha o Finder; o Spotlight pode demorar alguns segundos
+        .task { while !Task.isCancelled { if NSApp.isActive { await model.refreshTags() }; try? await Task.sleep(for: .seconds(5)) } }
     }
 
     private var ideas: [Suggestion] { model.suggestions.filter { $0.kind == .tag } }

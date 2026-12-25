@@ -36,6 +36,7 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - Mover usa `renamex_np` com `RENAME_EXCL`: nunca sobrescreve. Se o nome já existe, vira "nota 2.pdf".
 - O registro é gravado antes da mudança, em SQLite. Se o app parar no meio, ao abrir ele olha o disco e acerta o registro.
 - Tag é somada às que o item já tem, no atributo `_kMDItemUserTags`, que o Finder e o Spotlight leem. Reverter tira só a que o app colocou, mesmo se o app já mudou o arquivo de pasta.
+- Tags mudadas no Finder são relidas quando a janela volta para a frente e, com a tela de Tags aberta, a cada 5 segundos. Não refaz a análise do disco.
 - Reverter confere se é o mesmo arquivo e devolve ao lugar. Só apaga pastas que o próprio app criou e que estejam vazias.
 
 ## MCP
