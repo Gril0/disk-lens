@@ -101,6 +101,7 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 
 - Swift Testing, com o caminho do framework das Command Line Tools informado ao `swift test`.
 - Sempre em pastas temporárias.
+- O GitHub roda tudo a cada PR, no macOS 26 e no 15, em Apple Silicon e em Intel. Também gera o instalador e testa a troca de versão, com um certificado que só existe naquela máquina. Nada é publicado de lá: a chave de assinatura não sai do Mac de quem mantém o projeto.
 
 ## Em aberto
 

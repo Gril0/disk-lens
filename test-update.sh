@@ -14,8 +14,9 @@ make() { # pasta versão assinatura
 image() { hdiutil create -quiet -volname "Disk Lens" -srcfolder "$W/$1" -format UDZO -fs HFS+ "$W/$1.dmg"; }
 version() { defaults read "$W/instalado/Disk Lens.app/Contents/Info" DiskLensVersion; }
 update() { "$ROOT/.build/debug/DiskLens" --teste-atualizacao "$W/instalado/Disk Lens.app" "$W/$1.dmg" "$2"; }
+failed=0
 expect() { # nome, resultado esperado, versão esperada, saída
-  if [[ "$4" == "$2"* ]] && [ "$(version)" = "$3" ] && codesign --verify --deep --strict "$W/instalado/Disk Lens.app" 2>/dev/null; then echo "ok $1"; else echo "FALHOU $1: $4, ficou $(version)"; fi
+  if [[ "$4" == "$2"* ]] && [ "$(version)" = "$3" ] && codesign --verify --deep --strict "$W/instalado/Disk Lens.app" 2>/dev/null; then echo "ok $1"; else echo "FALHOU $1: $4, ficou $(version)"; failed=1; fi
 }
 
 make instalado 0.2.1-beta "Disk Lens Local"
@@ -31,5 +32,6 @@ expect "versão mais velha é recusada" recusado 0.2.1-beta "$(update velha 0.2.
 expect "versão diferente da anunciada é recusada" recusado 0.2.1-beta "$(update nova 0.2.3-beta)"
 expect "arquivo quebrado é recusado" recusado 0.2.1-beta "$(update quebrada 0.2.9-beta)"
 expect "versão certa é instalada" trocado 0.2.2-beta "$(update nova 0.2.2-beta)"
-[ -z "$(ls -A "$W/instalado" | grep -v '^Disk Lens.app$')" ] && echo "ok nenhuma sobra na pasta" || echo "FALHOU sobrou algo na pasta"
-[ -z "$(mount | grep disk-lens-)" ] && echo "ok nenhuma imagem montada" || echo "FALHOU imagem montada"
+[ -z "$(ls -A "$W/instalado" | grep -v '^Disk Lens.app$')" ] && echo "ok nenhuma sobra na pasta" || { echo "FALHOU sobrou algo na pasta"; failed=1; }
+[ -z "$(mount | grep disk-lens-)" ] && echo "ok nenhuma imagem montada" || { echo "FALHOU imagem montada"; failed=1; }
+exit "$failed"
