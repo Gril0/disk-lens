@@ -1,80 +1,112 @@
+<div align="center">
+
+<img src="docs/imagens/icone.png" width="148" alt="Ícone do Disk Lens">
+
 # Disk Lens
 
-App nativo e local para macOS que analisa o disco, ajuda a limpar e organiza pastas. Você faz tudo à mão ou com a ajuda de uma IA conectada por MCP. Nada muda no disco sem a sua aprovação.
+**Entenda, limpe e organize o disco do seu Mac.**<br>
+Rápido, bonito e local. Nada muda sem a sua aprovação.
 
-> **Versão beta (0.1.0).** O app já analisa o disco, move arquivos soltos e manda para a Lixeira depois da sua aprovação, com Reverter.
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.2.0%20beta-0A66F0)](https://github.com/Gril0/disk-lens/releases)
+[![macOS](https://img.shields.io/badge/macOS-26%20ou%20mais%20novo-14151A)](#requisitos)
+[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-M1%20ou%20mais%20novo-14151A)](#requisitos)
+[![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-00A67E)](LICENSE)
 
-## O que a beta já faz
+### [Baixar o Disk Lens](https://github.com/Gril0/disk-lens/releases)
 
-- Analisa o disco inteiro em segundos, só lendo.
-- Mostra o que mais pesa, quem criou cada pasta e o que não pôde ser lido.
-- Sugere limpeza: sobras de projetos, instaladores, compactados grandes e caches.
-- Separa arquivos soltos por tipo e assunto, em pastas novas.
-- Cria tags do Finder por assunto, com sugestões que aprendem os nomes que você prefere, e mostra tudo de um assunto em um lugar só.
-- Repete a organização sozinho nos lugares que você aprovar, só com arquivos novos.
-- Busca pastas e arquivos pelo nome e mostra os maiores e os parados há mais de 6 meses.
-- Aprova item por item, guarda no histórico e reverte.
-- Conversa com o ChatGPT, com a sua conta e o seu plano, e recebe propostas para revisar.
-- Fica na barra de menus; o Dock só aparece com a janela aberta.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/visao-geral-escuro.png">
+  <img src="docs/imagens/visao-geral.png" alt="Visão geral do Disk Lens: espaço usado, o que mais pesa e recomendações">
+</picture>
 
-- Acha cópias iguais e sugere tags pelo texto dos arquivos, só nas pastas que você escolher e sem nada sair do Mac.
-- Recebe propostas do ChatGPT depois da análise, do Claude pelo plugin e de outro computador seu pela rede. Tudo vem desligado, e nada é aprovado sem você.
+</div>
 
-## Usar com o Claude
+## O que ele faz
 
-**App do Claude, aba Chat:** no Disk Lens, abra Conexões › Claude › Como instalar e clique em Adicionar ao Claude.
+- **Mostra para onde foi o espaço.** Analisa o disco inteiro em segundos, só lendo, e diz quem criou cada pasta.
+- **Ajuda a limpar.** Encontra sobras de projetos, instaladores, caches, arquivos grandes parados e cópias iguais.
+- **Organiza por assunto.** Separa arquivos soltos em pastas e cria tags do Finder com os nomes que você usa.
+- **Repete sozinho, se você quiser.** Aprove uma regra para Downloads, por exemplo, e ele cuida só dos arquivos novos.
+- **Conversa com a sua IA.** Funciona com o ChatGPT e com o Claude. Eles sugerem, você decide.
+- **Desfaz.** Toda mudança fica no Histórico, com o botão Reverter.
 
-**Claude Code, no Terminal ou na aba Code:** rode uma vez e depois ligue a chave do Claude em Conexões:
+## Você decide item por item
 
-```
+Nada vem marcado. Escolha o que muda, troque a pasta de destino e confira a lista antes de aprovar. Remover é sempre mandar para a Lixeira.
+
+<img src="docs/imagens/revisar.png" alt="Tela Revisar: escolher arquivos e trocar o destino de cada um">
+
+## Tudo de um assunto em um lugar só
+
+As tags são as do próprio Finder. Veja o que é da faculdade, do trabalho ou da viagem, mesmo com os arquivos em pastas diferentes.
+
+<img src="docs/imagens/tags.png" alt="Tela Tags: arquivos de um assunto, em lugares diferentes">
+
+## Encontre qualquer coisa
+
+Navegue pelos lugares do Mac, busque pelo nome e ordene por tamanho, quantidade de arquivos ou mudança mais recente.
+
+<img src="docs/imagens/explorar.png" alt="Tela Explorar: pastas de Documentos por tamanho">
+
+<sub>As telas usam dados de exemplo.</sub>
+
+## Instalar
+
+1. Baixe o arquivo **.dmg** em [Releases](https://github.com/Gril0/disk-lens/releases) e arraste o Disk Lens para **Aplicativos**.
+2. Abra o app. O macOS avisa que não conseguiu verificá-lo.
+3. Em **Ajustes do Sistema › Privacidade e Segurança**, clique em **Abrir Mesmo Assim**. Isso só acontece na primeira vez.
+4. Siga as boas-vindas. O Acesso Total ao Disco é opcional: sem ele, algumas pastas ficam fora da análise.
+
+O aviso aparece porque a beta ainda não tem a verificação paga da Apple. Se preferir, [compile você mesmo](#compilar).
+
+### Requisitos
+
+- Mac com Apple Silicon (M1 ou mais novo)
+- macOS 26 ou mais novo
+
+## Usar com IA
+
+Todas as conexões começam desligadas e ficam em **Conexões**.
+
+| Onde | Como ligar |
+|---|---|
+| **ChatGPT**, dentro do Disk Lens | Entre com a sua conta. Usa o seu plano, sem chave |
+| **Claude**, na aba Chat do app | Conexões › Claude › Como instalar › **Adicionar ao Claude** |
+| **Claude Code** | Rode os dois comandos abaixo e ligue o Claude em Conexões |
+| **Outro computador seu** | MCP pela rede, para um endereço que você escolher, com token |
+
+```bash
 claude plugin marketplace add Gril0/disk-lens
 claude plugin install disk-lens@disk-lens
 ```
 
-### Instalar a beta
+A IA só lê e propõe. Ela não consegue aprovar, apagar nem ligar regras.
 
-Precisa de Mac com Apple Silicon e macOS 26. A beta não tem a assinatura paga da Apple, então o macOS bloqueia a primeira abertura:
+## Privacidade e segurança
 
-1. Coloque o **Disk Lens** em Aplicativos e tente abrir.
-2. Em Ajustes › Privacidade e Segurança, clique em **Abrir Mesmo Assim**.
-3. No app, siga as boas-vindas para liberar o Acesso Total ao Disco.
+- **A análise fica no Mac.** O app não tem servidor próprio nem coleta dados de uso.
+- **Você escolhe o que a IA vê:** nomes, tamanhos e lugares. O conteúdo dos arquivos nunca é enviado.
+- **Pastas de apps, projetos e do sistema são protegidas.** Mover nunca sobrescreve outro arquivo.
+- **Antes de mexer, o app confere** se cada arquivo ainda é o mesmo.
 
-É uma beta: comece com poucos itens e só esvazie a Lixeira depois de conferir.
+## Esta é uma beta
 
-## O que ele vai fazer
+Comece com poucos itens e só esvazie a Lixeira depois de conferir. Encontrou um problema ou tem uma ideia? [Conte aqui](https://github.com/Gril0/disk-lens/issues).
 
-- **Analisar em níveis:** primeiro diz o tamanho do trabalho, depois aprofunda só onde vale a pena.
-- **Limpar:** mostra o que ocupa espaço e o que dá para remover, sempre pela Lixeira.
-- **Organizar:** propõe uma arrumação para pastas bagunçadas e tags do Finder conforme o contexto.
-- **Trabalhar com IA:** ChatGPT dentro do app, com a sua conta; Claude (por plugin) e ai-center por MCP. Todos só analisam e propõem.
+## Compilar
 
-## Princípios
-
-1. **Local.** O índice do disco fica no Mac. Uma IA só recebe dados se você a conectar.
-2. **A decisão é sua.** A IA propõe; só a pessoa aprova, dentro do app.
-3. **Dá para desfazer.** Remover é mandar para a Lixeira, e toda mudança fica no histórico.
-4. **Rápido.** O resultado aparece enquanto a análise roda.
-
-## Rodar
+Só com as Command Line Tools da Apple, sem o Xcode.
 
 ```bash
 ./build.sh            # compila, monta "build/Disk Lens.app" e abre
-./make-cert.sh        # uma vez: certificado local, para o macOS não esquecer o Acesso Total ao Disco
-./build.sh --install  # instala em ~/Applications, necessário para abrir junto com o Mac
-./build.sh --zip      # gera o arquivo da versão, em build/
-./test.sh             # testes, sem precisar do Xcode
+./build.sh --install  # instala em ~/Applications
+./build.sh --dmg      # gera o instalador, em build/
+./test.sh             # testes
 ```
 
-## Requisitos
+Para o macOS não esquecer o Acesso Total ao Disco a cada compilação, rode `./make-cert.sh` uma vez.
 
-- Mac com Apple Silicon (o foco é o MacBook M5)
-- macOS 26 ou mais novo
-- Command Line Tools da Apple para compilar, sem precisar do Xcode
-
-## Documentos
-
-- [Escopo](docs/ESCOPO.md): o que entra, níveis de análise e regras de segurança
-- [Arquitetura](docs/ARQUITETURA.md): proposta técnica e pontos em aberto
+Para saber mais: [Escopo](docs/ESCOPO.md) e [Arquitetura](docs/ARQUITETURA.md).
 
 ## Licença
 

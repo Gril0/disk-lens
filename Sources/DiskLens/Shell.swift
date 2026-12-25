@@ -19,10 +19,12 @@ struct RootView: View {
 
 enum AppInfo {
     /// "0.1.0-beta", do arquivo VERSION, colocado no app pelo build.sh
-    static let version = Bundle.main.object(forInfoDictionaryKey: "DiskLensVersion") as? String ?? "de desenvolvimento"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "DiskLensVersion") as? String ?? ProcessInfo.processInfo.environment["DISK_LENS_VERSAO"] ?? "de desenvolvimento"
 }
 
 struct Shell: View {
+    /// sugestão que já aparece aberta em Revisar
+    var opened: String?
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -53,7 +55,7 @@ struct Shell: View {
         switch model.screen {
         case .explore: ExploreView(report: report)
         case .tags: TagsView()
-        case .review: ReviewView()
+        case .review: ReviewView(opened: opened)
         case .doubts: DoubtsView()
         default: OverviewView(report: report)
         }
