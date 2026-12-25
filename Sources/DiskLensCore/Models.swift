@@ -35,13 +35,15 @@ public struct HeavyItem: Identifiable, Sendable { public var id: String { name }
 public struct Suggestion: Identifiable, Sendable {
     public let id: String, kind: ChangeKind, title: String, reason: String
     public let changes: [ChangeRequest]
+    /// assunto genérico de onde veio uma tag sugerida, para a pessoa poder trocar o nome dele
+    public var topic: String?
     /// nunca vem marcada: quem escolhe é a pessoa
     public var isOn: Bool
     public var bytes: Int64 { changes.reduce(0) { $0 + $1.bytes } }
     public var count: Int { changes.count }
     public var paths: [String] { changes.map(\.source) }
-    public init(id: String, kind: ChangeKind, title: String, reason: String, changes: [ChangeRequest], isOn: Bool = false) {
-        self.id = id; self.kind = kind; self.title = title; self.reason = reason; self.changes = changes; self.isOn = isOn
+    public init(id: String, kind: ChangeKind, title: String, reason: String, changes: [ChangeRequest], isOn: Bool = false, topic: String? = nil) {
+        self.id = id; self.kind = kind; self.title = title; self.reason = reason; self.changes = changes; self.isOn = isOn; self.topic = topic
     }
 }
 
@@ -85,5 +87,6 @@ public enum ByteText {
         }
     }
 
+    public static func count(_ value: Int, _ one: String, _ many: String) -> String { "\(count(value)) \(value == 1 ? one : many)" }
     public static func count(_ value: Int) -> String { value.formatted(.number.locale(brazil)) }
 }

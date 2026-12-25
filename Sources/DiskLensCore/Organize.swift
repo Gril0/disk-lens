@@ -38,6 +38,21 @@ public struct OrganizeGroup: Identifiable, Sendable {
 }
 
 extension Suggestion {
+    public static func tag(_ tag: String, _ changes: [ChangeRequest], id: String, topic: String? = nil, isOn: Bool = false) -> Suggestion {
+        let names = changes.prefix(3).map { ($0.source as NSString).lastPathComponent }.joined(separator: ", ")
+        return Suggestion(id: id, kind: .tag, title: "Tag \(tag)", reason: names + (changes.count > 3 ? " e mais \(changes.count - 3)" : ""), changes: changes, isOn: isOn, topic: topic)
+    }
+
+    /// A mesma sugestão com os nomes escolhidos pela pessoa: uma para cada nome diferente.
+    public func renamingTags(_ names: [String: String]) -> [Suggestion] {
+        var order: [String] = [], groups: [String: [ChangeRequest]] = [:]
+        for change in changes {
+            let wanted = names[change.source] ?? change.tag ?? "", tag = order.first { FinderTag.same($0, wanted) } ?? wanted
+            if groups[tag] == nil { order.append(tag) }
+            groups[tag, default: []].append(ChangeRequest(source: change.source, bytes: change.bytes, tag: tag))
+        }
+        return order.map { Suggestion.tag($0, groups[$0]!, id: "\(id)-\($0)", isOn: isOn) }
+    }
     /// As escolhas do modo Organizar viram itens de Revisar.
     public static func organize(_ place: String, _ groups: [OrganizeGroup], isOn: Bool = false) -> [Suggestion] {
         let moves = groups.filter { $0.decision == .move }.flatMap { $0.files.filter { $0.folder != nil } }
