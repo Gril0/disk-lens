@@ -45,6 +45,9 @@ public struct Suggestion: Identifiable, Sendable {
     private var sent: [String: String] = [:]
     public var bytes: Int64 { changes.reduce(0) { $0 + $1.bytes } }
     public var count: Int { changes.count }
+    /// arquivos da própria pessoa, que não dá para gerar de novo: não entram na conta do que dá para limpar
+    public var isPersonal: Bool { [Self.bigID, Self.oldID].contains(id) }
+    static let bigID = "grandes-parados", oldID = "downloads-antigos"
     public var paths: [String] { changes.map(\.source) }
     public init(id: String, kind: ChangeKind, title: String, reason: String, changes: [ChangeRequest], isOn: Bool = false, topic: String? = nil) {
         self.id = id; self.kind = kind; self.title = title; self.reason = reason; self.changes = changes; self.isOn = isOn; self.topic = topic

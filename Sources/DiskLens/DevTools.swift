@@ -112,6 +112,17 @@ enum DevTools {
         exit(0)
     }
 
+    /// Tudo o que fica ao lado do caminho até esta pasta: a análise do teste lê só ela.
+    private static func allBut(_ folder: String) -> Set<String> {
+        var skipped = Set<String>(), current = ""
+        for part in folder.split(separator: "/") {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: AppModel.dataVolume + current)) ?? []
+            skipped.formUnion(names.filter { $0 != part }.map { current + "/" + $0 })
+            current += "/" + part
+        }
+        return skipped
+    }
+
     /// Espera o scan de verdade, só leitura.
     private static func scan(_ model: AppModel) async {
         model.startScan()
@@ -127,7 +138,7 @@ enum DevTools {
             do {
                 for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1)
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1, ignoring: allBut(home))
                 await scan(model)
                 check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
                 check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
@@ -199,6 +210,7 @@ enum DevTools {
                 try manager.removeItem(atPath: home + "/Documents/Escola")
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
+                try await testOld(model, home)
                 try await testSearch(model, home, photos)
                 try await testChoices(model, home, photos)
                 try await testRule(model, home, photos)
@@ -207,6 +219,18 @@ enum DevTools {
             UserDefaults(suiteName: "disk-lens-dev")?.removePersistentDomain(forName: "disk-lens-dev")
             exit(0)
         }
+    }
+
+    /// Um arquivo velho em Downloads que acabou de chegar não pode ser sugerido como antigo.
+    private static func testOld(_ model: AppModel, _ home: String) async throws {
+        while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        let file = home + "/Downloads/baixado agora.pdf"
+        try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: file))
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_500_000_000)], ofItemAtPath: file)
+        await scan(model)
+        check("arquivo com data antiga que acabou de chegar não é \"sem uso\"", !model.suggestions.filter(\.isPersonal).flatMap(\.paths).contains(file) && model.groups["Downloads"]?.flatMap(\.files).contains { $0.source == file } == true)
+        try FileManager.default.removeItem(atPath: file)
+        await scan(model)
     }
 
     private static func testSearch(_ model: AppModel, _ home: String, _ photos: URL?) async throws {

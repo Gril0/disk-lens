@@ -93,6 +93,8 @@ final class AppModel {
     @ObservationIgnored private var isCheckingRules = false
     @ObservationIgnored private var mustCheckAgain = false
     @ObservationIgnored private let settle: TimeInterval
+    /// pastas fora da análise; só os testes usam, para não ler o disco inteiro a cada passo
+    @ObservationIgnored private let ignoring: Set<String>
 
     /// o que pode sair do Mac para a IA; fica guardado entre uma abertura e outra
     var sharesNames: Bool { didSet { UserDefaults.standard.set(!sharesNames, forKey: "iaSemNomes") } }
@@ -109,9 +111,10 @@ final class AppModel {
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
     init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
-         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60) {
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = []) {
         self.home = home
         self.settle = settle
+        self.ignoring = ignoring
         self.defaults = defaults
         tagPreferences = defaults.data(forKey: "nomesDeTags").flatMap { try? JSONDecoder().decode(TagPreferences.self, from: $0) } ?? TagPreferences()
         chat = ChatConnection(secrets: secrets, network: network)
@@ -156,7 +159,7 @@ final class AppModel {
         let home = home, access = access
         estimate = VolumeEstimate.read(Self.dataVolume)
         guard let estimate else { return }
-        let scanner = DiskScanner(root: Self.dataVolume, skipped: ProtectedFolders.toSkip(home: home, access: access), looseFolders: DiskReport.looseFolders(home: home))
+        let scanner = DiskScanner(root: Self.dataVolume, skipped: ProtectedFolders.toSkip(home: home, access: access).union(ignoring), looseFolders: DiskReport.looseFolders(home: home))
         self.scanner = scanner
         progress = DiskScanner.Progress()
         let known = placesFromHistory, preferences = tagPreferences
@@ -179,7 +182,7 @@ final class AppModel {
     nonisolated private static func build(_ scan: ScanResult, _ estimate: VolumeEstimate, _ home: String, _ known: [String], _ preferences: TagPreferences) -> (DiskReport, [TaggedItem]) {
         let tagged = FinderTags.all(home: home, candidates: DiskReport.tagCandidates(scan, home: home) + known)
         let tags = Dictionary(tagged.map { ($0.path, $0.tags) }) { first, _ in first }
-        return (DiskReport(scan: scan, estimate: estimate, home: home, tags: tags, preferences: preferences, appName: Self.appName), tagged)
+        return (DiskReport(scan: scan, estimate: estimate, home: home, tags: tags, preferences: preferences, lastUse: FinderTags.lastUse, appName: Self.appName), tagged)
     }
 
     func cancelScan() {
@@ -415,6 +418,10 @@ final class AppModel {
     }
 
     nonisolated private static func warning(_ item: Suggestion, _ changes: [ChangeRequest], _ editsVideo: Bool) -> String? {
+        if item.isPersonal {
+            let videos = editsVideo && changes.contains { [.video, .audio].contains(LooseFileSorter.kind($0.source)) }
+            return "São arquivos seus, que não dá para gerar de novo.\(videos ? " Vídeos e áudios podem ser de um projeto de edição." : "") Confira cada um."
+        }
         if item.id == "sobras-em-uso" { return "Da próxima vez que abrir estes projetos, vai ser preciso baixar e compilar de novo." }
         if item.kind == .move, editsVideo, changes.contains(where: { [.video, .audio].contains(LooseFileSorter.kind($0.source)) }) {
             return "Projetos de edição podem perder a ligação com vídeos e áudios movidos. Na dúvida, deixe esses de fora."

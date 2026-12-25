@@ -15,7 +15,7 @@ public final class DiskScanner: @unchecked Sendable {
 
     /// Seis linhas de trabalho: medido em um M5, mais do que isso não acelera e só ocupa o Mac.
     /// `skipped` e `looseFolders` são caminhos completos a partir da raiz do scan, como "/Users/ana/Downloads".
-    public init(root: String, skipped: Set<String> = [], looseFolders: Set<String> = [], bigFile: Int64 = 1_000_000_000,
+    public init(root: String, skipped: Set<String> = [], looseFolders: Set<String> = [], bigFile: Int64 = DiskReport.bigFile,
                 workers: Int = min(6, ProcessInfo.processInfo.activeProcessorCount)) {
         self.root = root; self.skipped = skipped; self.looseFolders = looseFolders; self.bigFile = bigFile; self.workers = workers
     }

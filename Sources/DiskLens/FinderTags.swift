@@ -48,6 +48,13 @@ enum FinderTags {
         }
     }
 
+    /// Quando o arquivo foi aberto pela última vez ou chegou na pasta, o que for mais novo.
+    static func lastUse(_ path: String) -> Int64? {
+        let opened = MDItemCreate(nil, path as CFString).flatMap { MDItemCopyAttribute($0, kMDItemLastUsedDate) as? Date }
+        let added = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+        return [opened, added].compactMap(\.self).max().map { Int64($0.timeIntervalSince1970) }
+    }
+
     /// Pergunta ao Spotlight, que já tem isso pronto. Só lê.
     static func read(home: String) -> [TaggedItem] {
         guard let query = MDQueryCreate(nil, "kMDItemUserTags == '*'" as CFString, nil, nil) else { return [] }

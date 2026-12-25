@@ -46,7 +46,7 @@ struct SearchResults: View {
     }
 
     private func row(_ hit: DiskItem) -> some View {
-        let look = LooseFileSorter.look(LooseFileSorter.kind(hit.name))
+        let kind = LooseFileSorter.kind(hit.name), look = kind == .unknown ? (symbol: "doc.fill", hue: Hue.gray) : LooseFileSorter.look(kind)
         return HStack(spacing: 12) {
             Tile(symbol: hit.isFolder ? "folder.fill" : look.symbol, hue: hit.isFolder ? .blue : look.hue, size: 34)
             VStack(alignment: .leading, spacing: 1) {
@@ -54,9 +54,9 @@ struct SearchResults: View {
                 Text((hit.path as NSString).deletingLastPathComponent.short).detail().lineLimit(1).truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if hit.isFolder, report.trail(to: hit.path) != nil { Button("Abrir") { open(hit.path) }.buttonStyle(Pill(kind: .soft(Theme.blueSoft, Theme.link), height: 32)).fixedSize() }
             Text(ByteText.ago(hit.modified)).detail().frame(width: 100, alignment: .trailing)
             Text(ByteText.size(hit.bytes)).font(.system(size: 14, weight: .semibold)).monospacedDigit().frame(width: 80, alignment: .trailing)
-            if hit.isFolder, report.trail(to: hit.path) != nil { Button("Abrir") { open(hit.path) }.buttonStyle(Pill(kind: .soft(Theme.blueSoft, Theme.link), height: 32)).fixedSize() }
             Button("Mostrar") { AppModel.reveal([hit.path]) }.buttonStyle(Pill(kind: .plain, height: 32)).fixedSize().help("Mostrar no Finder")
         }
         .frame(minHeight: 54)

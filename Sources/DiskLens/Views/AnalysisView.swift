@@ -33,7 +33,7 @@ struct AnalysisView: View {
                     Divider()
                     level("map.fill", .blue, "Mapa", "Peso, arquivos e subpastas de cada pasta", model.isScanning ? "Em andamento" : done ? "Pronto" : "Parado", done && !model.isScanning ? Theme.good : Theme.link)
                     Divider()
-                    level("square.grid.2x2.fill", .orange, "Detalhe", "Sobras de projetos, instaladores e caches", done ? "Pronto" : "A seguir", done ? Theme.good : Theme.secondary)
+                    level("square.grid.2x2.fill", .orange, "Detalhe", "Sobras, instaladores, caches, arquivos grandes e antigos", done ? "Pronto" : "A seguir", done ? Theme.good : Theme.secondary)
                     Divider()
                     level("scope", .violet, "Profundo", "Duplicados e conteúdo, só onde você escolher", "Em construção", Theme.secondary)
                 }
@@ -54,6 +54,36 @@ struct AnalysisView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if let report = model.report, !report.bigFiles.isEmpty { biggest(report) }
+        }
+    }
+
+    private func biggest(_ report: DiskReport) -> some View {
+        Card(spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Seus maiores arquivos").title()
+                    Text("\(ByteText.count(report.bigFiles.count)) com 100 MB ou mais, \(ByteText.size(report.bigFiles.reduce(0) { $0 + $1.bytes })) no total. Sem contar apps, projetos e bibliotecas").detail()
+                }
+                Spacer()
+                if model.suggestions.contains(where: \.isPersonal) { Button("Revisar os sem uso") { model.open(.review) }.buttonStyle(Pill(kind: .soft(Theme.blueSoft, Theme.link), height: 36)).fixedSize() }
+            }
+            ForEach(report.bigFiles.prefix(8)) { file in
+                let kind = LooseFileSorter.kind(file.name), look = kind == .unknown ? (symbol: "doc.fill", hue: Hue.gray) : LooseFileSorter.look(kind)
+                Divider()
+                HStack(spacing: 12) {
+                    Tile(symbol: look.symbol, hue: look.hue, size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(file.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                        Text((file.path as NSString).deletingLastPathComponent.short).detail().lineLimit(1).truncationMode(.middle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Último uso \(ByteText.ago(file.modified))").detail().fixedSize()
+                    Text(ByteText.size(file.bytes)).font(.system(size: 14, weight: .semibold)).monospacedDigit().frame(width: 80, alignment: .trailing)
+                    Button("Mostrar") { AppModel.reveal([file.path]) }.buttonStyle(Pill(kind: .plain, height: 32)).fixedSize().help("Mostrar no Finder")
+                }
+                .frame(minHeight: 44)
+            }
         }
     }
 
