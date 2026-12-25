@@ -1,0 +1,66 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# só leitura: os testes não publicam nada nem usam segredos
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: ${{ matrix.nome }}
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: "macOS 26, Apple Silicon", maquina: macos-26, xcode: "26.6" }
+          - { nome: "macOS 26, Intel", maquina: macos-26-intel, xcode: "26.6" }
+          - { nome: "macOS 15, Apple Silicon", maquina: macos-15, xcode: "26.3" }
+          - { nome: "macOS 15, Intel", maquina: macos-15-intel, xcode: "26.3" }
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versões
+        run: sw_vers && uname -m && swift --version
+      - name: Testes do núcleo
+        run: ./test.sh
+      - name: Verificações do app
+        run: ./check.sh
+
+  instalador:
+    name: Instalador e atualização
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Certificado só desta máquina
+        run: |
+          export CHAVEIRO="$RUNNER_TEMP/testes.keychain-db" CHAVEIRO_SENHA="$(uuidgen)"
+          security create-keychain -p "$CHAVEIRO_SENHA" "$CHAVEIRO"
+          security unlock-keychain -p "$CHAVEIRO_SENHA" "$CHAVEIRO"
+          security set-keychain-settings "$CHAVEIRO"
+          security list-keychains -d user -s "$CHAVEIRO" login.keychain-db
+          ./make-cert.sh
+      - name: Gerar o instalador para os dois chips
+        run: |
+          ./build.sh --dmg
+          lipo -archs "build/Disk Lens.app/Contents/MacOS/DiskLens" | grep x86_64 | grep arm64
+      - name: Trocar de versão e recusar as falsas
+        run: swift build && ./test-update.sh

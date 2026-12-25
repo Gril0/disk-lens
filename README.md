@@ -10,6 +10,7 @@ Rápido, bonito e local. Nada muda sem a sua aprovação.
 [![Versão](https://img.shields.io/badge/vers%C3%A3o-0.2.1%20beta-0A66F0)](https://github.com/Gril0/disk-lens/releases)
 [![macOS](https://img.shields.io/badge/macOS-14%20ou%20mais%20novo-14151A)](#requisitos)
 [![Chips](https://img.shields.io/badge/Apple%20Silicon%20e%20Intel-14151A)](#requisitos)
+[![Testes](https://github.com/Gril0/disk-lens/actions/workflows/testes.yml/badge.svg?branch=main)](https://github.com/Gril0/disk-lens/actions/workflows/testes.yml)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-00A67E)](LICENSE)
 
 ### [Baixar o Disk Lens](https://github.com/Gril0/disk-lens/releases)
@@ -97,6 +98,8 @@ A IA só lê e propõe. Ela não consegue aprovar, apagar nem ligar regras.
 - **Pastas de apps, projetos e do sistema são protegidas.** Mover nunca sobrescreve outro arquivo.
 - **Antes de mexer, o app confere** se cada arquivo ainda é o mesmo.
 
+Achou uma falha de segurança? [Avise em particular](https://github.com/Gril0/disk-lens/security/advisories/new) e veja a [política de segurança](SECURITY.md).
+
 ## Esta é uma beta
 
 Comece com poucos itens e só esvazie a Lixeira depois de conferir. Encontrou um problema ou tem uma ideia? [Conte aqui](https://github.com/Gril0/disk-lens/issues).
@@ -110,6 +113,7 @@ Só com as Command Line Tools da Apple, sem o Xcode.
 ./build.sh --install  # instala em ~/Applications
 ./build.sh --dmg      # gera o instalador, para Apple Silicon e Intel
 ./test.sh             # testes
+./check.sh            # verificações do app, em pastas de mentira
 ```
 
 Para o macOS não esquecer o Acesso Total ao Disco a cada compilação, rode `./make-cert.sh` uma vez.
