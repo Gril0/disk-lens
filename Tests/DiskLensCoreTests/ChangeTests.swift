@@ -185,6 +185,14 @@ private func withHome(_ body: (Home) throws -> Void) throws {
         }
     }
 
+    @Test func destinoNuncaEPastaDeAppOuProjeto() throws {
+        try withHome { home in
+            let file = try home.add("Downloads/a.pdf").source
+            _ = try home.add("Documents/site/.git/config")
+            for folder in ["GitHub", "site"] { #expect(problem(home, file, .move, folder: home.path + "/Documents/" + folder) == "A pasta de destino é de um app ou projeto") }
+        }
+    }
+
     @Test func nomeParecidoNaoViraPastaDeApp() {
         #expect(FolderKnowledge.facts(name: "community", isProject: false, symbol: "").movable)
         #expect(FolderKnowledge.facts(name: "Lógica de programação", isProject: false, symbol: "").movable)

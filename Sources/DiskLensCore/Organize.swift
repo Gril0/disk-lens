@@ -59,8 +59,10 @@ extension Suggestion {
         let left = changes.filter { !paths.contains($0.source) }
         if left.count == changes.count { return self }
         guard !left.isEmpty else { return nil }
-        if kind == .tag, let tag = left[0].tag { return .tag(tag, left, id: id, topic: topic, isOn: isOn) }
-        return Suggestion(id: id, kind: kind, title: title, reason: reason, changes: left, isOn: isOn, topic: topic)
+        var item = kind == .tag && left[0].tag != nil ? Suggestion.tag(left[0].tag!, left, id: id, topic: topic) : Suggestion(id: id, kind: kind, title: title, reason: reason, changes: left, topic: topic)
+        item.keepDestinations(of: self)
+        item.pickOnly(Set(selected.map(\.source)))
+        return item
     }
 
     /// A mesma sugestão com os nomes escolhidos pela pessoa: uma para cada nome diferente.
@@ -71,7 +73,11 @@ extension Suggestion {
             if groups[tag] == nil { order.append(tag) }
             groups[tag, default: []].append(ChangeRequest(source: change.source, bytes: change.bytes, tag: tag))
         }
-        return order.map { Suggestion.tag($0, groups[$0]!, id: "\(id)-\($0)", isOn: isOn) }
+        return order.map { tag in
+            var item = Suggestion.tag(tag, groups[tag]!, id: "\(id)-\(tag)")
+            item.pickOnly(Set(selected.map(\.source)))
+            return item
+        }
     }
     /// As escolhas do modo Organizar viram itens de Revisar.
     public static func organize(_ place: String, _ groups: [OrganizeGroup], isOn: Bool = false) -> [Suggestion] {

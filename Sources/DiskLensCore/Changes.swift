@@ -92,6 +92,7 @@ public struct SafetyGuard: Sendable {
             guard target.count == 2, Self.mainFolders.contains(target[0]), target[0] != "Library", let place = Self.facts(home + "/" + target[0]), place.1.isFolder else { return "O destino não é válido" }
             if place.1.device != facts.device { return "O destino fica em outro disco" }
             if let existing = Self.facts(folder), !existing.1.isFolder { return "Já existe um arquivo com o nome da pasta de destino" }
+            if !FolderKnowledge.facts(name: target[1], isProject: Self.facts(folder + "/.git") != nil, symbol: "").movable { return "A pasta de destino é de um app ou projeto" }
         }
         return nil
     }
