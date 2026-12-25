@@ -1,5 +1,6 @@
 import AppKit
 import DiskLensCore
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// O que a regra acabou de mover, pronto para virar um aviso.
@@ -63,11 +64,17 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
 
 /// Programas que podem estar editando um arquivo.
 enum Editors {
-    /// Um programa aberto agora sabe abrir este tipo. Navegadores não contam: só mostram o arquivo e ficam abertos o dia todo.
+    /// Um programa aberto agora edita este tipo. Quem só mostra, como navegadores e o próprio Claude, não conta.
     static func isRunning(for path: String) -> Bool {
-        let workspace = NSWorkspace.shared
-        let browsers = Set(workspace.urlsForApplications(toOpen: URL(string: "https://example.com")!).map(\.standardizedFileURL.path))
-        let editors = Set(workspace.urlsForApplications(toOpen: URL(fileURLWithPath: path)).map(\.standardizedFileURL.path)).subtracting(browsers)
-        return workspace.runningApplications.contains { app in app.activationPolicy == .regular && app.bundleURL.map { editors.contains($0.standardizedFileURL.path) } == true && app.bundleIdentifier != "com.apple.finder" }
+        guard let type = UTType(filenameExtension: (path as NSString).pathExtension) else { return false }
+        let reader: RoleReading = LaunchServicesRoles(), editors = Set(reader.editors(of: type).map { $0.lowercased() })
+        return NSWorkspace.shared.runningApplications.contains { $0.activationPolicy == .regular && $0.bundleIdentifier.map { editors.contains($0.lowercased()) } == true }
     }
+}
+
+/// O jeito novo de perguntar quem abre um tipo não diz se é para editar ou só ver. Esta chamada antiga ainda é a única que diz.
+private protocol RoleReading { func editors(of type: UTType) -> [String] }
+private struct LaunchServicesRoles: RoleReading {
+    @available(macOS, deprecated: 14)
+    func editors(of type: UTType) -> [String] { LSCopyAllRoleHandlersForContentType(type.identifier as CFString, .editor)?.takeRetainedValue() as? [String] ?? [] }
 }
