@@ -35,5 +35,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) { NSApp.setActivationPolicy(.accessory) }
-    func windowDidBecomeKey(_ notification: Notification) { model.refreshAccess() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.refreshAccess()
+        // a pessoa pode ter mudado uma tag no Finder
+        Task { await model.refreshTags() }
+    }
 }

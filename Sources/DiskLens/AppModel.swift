@@ -65,6 +65,7 @@ final class AppModel {
     private(set) var progress: DiskScanner.Progress?
     private(set) var scannedAt: Date?
     private(set) var tagged: [TaggedItem] = []
+    @ObservationIgnored private var isCheckingTags = false
     /// cópias que a pessoa muda na tela; nada disso mexe no disco
     var groups: [String: [OrganizeGroup]] = [:]
     var suggestions: [Suggestion] = []
@@ -250,6 +251,18 @@ final class AppModel {
 
     /// Para onde o app levou ou onde colocou tag: aparece na tela de Tags antes de o Spotlight notar.
     private var placesFromHistory: [String] { history.filter { $0.kind != .trash }.flatMap(\.items).filter { $0.status == .done }.compactMap(\.result) }
+
+    /// Vê se alguma tag mudou fora do app, no Finder por exemplo. Só refaz as telas quando mudou.
+    func refreshTags() async {
+        guard let scan = report?.scan, !isScanning, working == nil, preview == nil, !isCheckingTags else { return }
+        isCheckingTags = true
+        defer { isCheckingTags = false }
+        let home = home, known = placesFromHistory
+        let items = await Task.detached(priority: .utility) { FinderTags.all(home: home, candidates: DiskReport.tagCandidates(scan, home: home) + known) }.value
+        func byPath(_ list: [TaggedItem]) -> [String: [String]] { Dictionary(list.map { ($0.path, $0.tags) }) { first, _ in first } }
+        guard !isScanning, working == nil, preview == nil, byPath(items) != byPath(tagged) else { return }
+        await reloadTags()
+    }
 
     /// Refaz o relatório com as tags novas, sem percorrer o disco de novo e sem perder o que a pessoa já marcou.
     private func reloadTags() async {

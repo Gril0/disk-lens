@@ -171,6 +171,13 @@ enum DevTools {
                 await model.addTag("aulas", to: home + "/Documents/GitHub")
                 check("tag repetida é recusada com aviso", model.alert != nil && FinderTag.read(home + "/Documents/GitHub") == ["Aulas"])
                 model.alert = nil
+                let onScreen = model.suggestions.map(\.id)
+                try tagLikeFinder(home + "/Documents/GitHub", ["Aulas\n0", "Projeto\n2"])
+                await model.refreshTags()
+                check("tag criada no Finder aparece sem nova análise", model.tagged.first { $0.name == "GitHub" }?.tags == ["Aulas", "Projeto"] && model.tagNames.contains("Projeto") && model.suggestions.map(\.id) == onScreen)
+                try tagLikeFinder(home + "/Documents/GitHub", ["Projeto\n2", "Casa\n0", "Viagem\n0", "Estudo\n0", "Banco\n0", "Saúde\n0", "Fotos\n0", "Aulas\n0"])
+                await model.refreshTags()
+                check("mais de seis tags, todas na lista", model.tagged.first { $0.name == "GitHub" }?.tags.count == 8)
                 if let photos {
                     model.place = "Documentos"
                     for (screen, name) in [(Screen.tags, "tags"), (.explore, "explorar"), (.review, "revisar-tags")] { model.screen = screen; await save(Shell().environment(model), CGSize(width: 1280, height: 860), screen == .explore, photos, "fluxo-\(name)") }
@@ -240,6 +247,12 @@ enum DevTools {
         let renderer = ImageRenderer(content: icon)
         if let image = renderer.cgImage { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file) }
         exit(0)
+    }
+
+    /// Grava as tags como o Finder faz, por fora do app.
+    private static func tagLikeFinder(_ path: String, _ tags: [String]) throws {
+        let data = try PropertyListSerialization.data(fromPropertyList: tags, format: .binary, options: 0)
+        guard data.withUnsafeBytes({ setxattr(path, "com.apple.metadata:_kMDItemUserTags", $0.baseAddress, data.count, 0, 0) }) == 0 else { throw POSIXError(.EIO) }
     }
 
     private static func save(_ view: some View, _ size: CGSize, _ dark: Bool, _ folder: URL, _ name: String) async {
