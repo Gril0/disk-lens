@@ -16,6 +16,7 @@ public struct DiskReport: Sendable {
     /// Pastas refeitas pelas ferramentas de programação. A irmã, quando há, evita confundir com uma pasta da pessoa.
     private static let regenerable: [String: String?] = ["node_modules": nil, "__pycache__": nil, "DerivedData": nil, ".next": nil, ".turbo": nil, ".parcel-cache": nil,
                                                          ".build": "Sources", "target": "src"]
+    static func isRegenerable(_ name: String) -> Bool { regenerable[name] == .some(nil) }
     private static let mainPlaces: [(name: String, folder: String, symbol: String, hue: Hue)] = [
         ("Documentos", "Documents", "folder.fill", .blue), ("Downloads", "Downloads", "arrow.down.to.line", .teal), ("Mesa", "Desktop", "menubar.dock.rectangle", .magenta),
         ("Vídeos", "Movies", "video.fill", .pink), ("Música", "Music", "music.note", .violet), ("Fotos", "Pictures", "photo.fill", .sky),

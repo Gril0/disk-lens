@@ -58,6 +58,7 @@ enum DevTools {
                 model.screen = .explore; model.place = "Downloads"; model.isOrganizing = true
                 await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "organize\(suffix)")
                 model.place = "Documentos"; model.isOrganizing = false
+                if let report = model.report { await save(ExploreView(report: report, search: "aula").environment(model), CGSize(width: 1056, height: 860), dark, folder, "search\(suffix)", wait: 3) }
                 if let item = model.suggestions.first(where: { $0.kind == .move }), let index = model.suggestions.firstIndex(where: { $0.id == item.id }) {
                     model.suggestions[index].isOn = true
                     if let caches = model.suggestions.firstIndex(where: { $0.id == "caches" }) { model.suggestions[caches].isOn = true }
@@ -198,6 +199,7 @@ enum DevTools {
                 try manager.removeItem(atPath: home + "/Documents/Escola")
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
+                try await testSearch(model, home, photos)
                 try await testChoices(model, home, photos)
                 try await testRule(model, home, photos)
             } catch { check("erro: \(error)", false) }
@@ -205,6 +207,14 @@ enum DevTools {
             UserDefaults(suiteName: "disk-lens-dev")?.removePersistentDomain(forName: "disk-lens-dev")
             exit(0)
         }
+    }
+
+    private static func testSearch(_ model: AppModel, _ home: String, _ photos: URL?) async throws {
+        while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        guard let report = model.report else { return check("análise pronta para a busca", false) }
+        check("a busca acha arquivo sem acento e pasta de dentro", FileSearch.find("calculo", report).map(\.name) == ["Prova de cálculo.pdf"] && FileSearch.find("SITE", report).first?.path == home + "/Documents/GitHub/site")
+        check("texto estranho não vira comando na busca", FileSearch.find("\" || kMDItemFSName == \"*", report).isEmpty && FileSearch.expression("a\"*") == "kMDItemFSName == \"*a\\\"\\**\"cd")
+        check("abrir um resultado leva até a pasta", report.trail(to: home + "/Documents/GitHub/site").map { $0.place == "Documentos" && $0.folders.map(\.name) == ["GitHub", "site"] } == true)
     }
 
     /// Desmarca um arquivo, manda outro para uma pasta escolhida e aprova só o que ficou marcado.
@@ -347,14 +357,14 @@ enum DevTools {
         guard data.withUnsafeBytes({ setxattr(path, "com.apple.metadata:_kMDItemUserTags", $0.baseAddress, data.count, 0, 0) }) == 0 else { throw POSIXError(.EIO) }
     }
 
-    private static func save(_ view: some View, _ size: CGSize, _ dark: Bool, _ folder: URL, _ name: String) async {
+    private static func save(_ view: some View, _ size: CGSize, _ dark: Bool, _ folder: URL, _ name: String, wait: Double = 0.12) async {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let host = NSHostingView(rootView: view.foregroundStyle(Theme.text).background(Theme.background))
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        try? await Task.sleep(for: .milliseconds(120))
+        try? await Task.sleep(for: .seconds(wait))
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)
         try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
