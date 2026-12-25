@@ -47,10 +47,7 @@ struct MenuBarView: View {
                 }
             }
             Divider()
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Funções automáticas").font(.system(size: 14, weight: .semibold))
-                Text("Em construção: nenhuma regra roda ainda").detail()
-            }
+            automatic
             VStack(spacing: 4) {
                 row(.review, model.report == nil ? "Revisar sugestões" : "\(model.shownSuggestions) sugestões para revisar")
                 row(.doubts, model.report == nil ? "Itens para explicar" : "\(model.openDoubts) itens para você explicar")
@@ -62,6 +59,34 @@ struct MenuBarView: View {
             }
         }
         .padding(16).frame(width: 330).foregroundStyle(Theme.text)
+    }
+
+    private var automatic: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Funções automáticas").font(.system(size: 14, weight: .semibold))
+                Spacer()
+                if !model.rules.list.isEmpty {
+                    Button(model.rules.isPaused ? "Retomar" : "Pausar") { model.pauseRules(!model.rules.isPaused) }
+                        .buttonStyle(Pill(kind: .soft(Theme.blueSoft, Theme.link), height: 28))
+                }
+            }
+            if model.rules.list.isEmpty {
+                Text("Nenhuma regra ligada. Ligue em Explorar › Organizar.").detail().fixedSize(horizontal: false, vertical: true)
+            } else if model.rules.isPaused {
+                Text("Pausadas. O que chegar agora é arrumado quando você retomar.").detail().fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(model.rules.list) { rule in
+                    let moved = model.movedToday(rule.place)
+                    HStack {
+                        Text(rule.place).font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Text(moved == 0 ? "Nada novo hoje" : ByteText.count(moved, "arquivo hoje", "arquivos hoje")).detail()
+                    }
+                }
+                if let problem = model.ruleProblem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.orangeText).fixedSize(horizontal: false, vertical: true) }
+            }
+        }
     }
 
     private func row(_ screen: Screen, _ text: String) -> some View {

@@ -19,6 +19,9 @@ public enum LooseFileSorter {
         return extensions.first { $0.value.contains(ending) }?.key ?? .unknown
     }
 
+    /// uma extensão qualquer deste tipo
+    static func ending(_ kind: Kind) -> String? { extensions[kind]?.min() }
+
     /// escondidos e downloads que ainda não terminaram ficam de fora
     public static func isIgnored(_ name: String) -> Bool {
         name.hasPrefix(".") || ["crdownload", "download", "part", "partial", "tmp"].contains((name as NSString).pathExtension.lowercased())
@@ -55,7 +58,7 @@ public enum LooseFileSorter {
         }
     }
 
-    static func look(_ kind: Kind) -> (symbol: String, hue: Hue) {
+    public static func look(_ kind: Kind) -> (symbol: String, hue: Hue) {
         switch kind {
         case .pdf: ("doc.text.fill", .red)
         case .sheet: ("tablecells.fill", .green)

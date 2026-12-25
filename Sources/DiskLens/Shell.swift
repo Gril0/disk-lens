@@ -10,6 +10,7 @@ struct RootView: View {
         }
         .foregroundStyle(Theme.text).background(Theme.background).ignoresSafeArea()
         .sheet(item: Binding { model.preview } set: { model.preview = $0 }) { ApprovalView(preview: $0) }
+        .sheet(item: Binding { model.ruleDraft } set: { model.ruleDraft = $0 }) { RuleView(place: $0.place, kinds: $0.kinds) }
         .sheet(isPresented: Binding { model.chat.showsPlanNotice } set: { model.chat.showsPlanNotice = $0 }) { PlanNoticeView() }
         .overlay { if let work = model.working { WorkingView(work: work) } }
         .alert("Disk Lens", isPresented: Binding { model.alert != nil } set: { if !$0 { model.alert = nil } }) { Button("Entendi") {} } message: { Text(model.alert ?? "") }
@@ -38,6 +39,13 @@ struct Shell: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        // ao trocar de tela, olha o que mudou no Finder; em Tags e Revisar, continua olhando
+        .task(id: model.screen) {
+            repeat {
+                if NSApp.isActive { await model.refreshFromFinder() }
+                try? await Task.sleep(for: .seconds(5))
+            } while !Task.isCancelled && [.tags, .review].contains(model.screen)
         }
     }
 

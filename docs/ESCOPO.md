@@ -31,7 +31,10 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 ### Repetir sozinho
 
 - Começa desligado. A pessoa aprova a regra uma vez para cada lugar.
-- Depois disso, o app move só os arquivos novos, com histórico e desfazer.
+- A pessoa escolhe os tipos de arquivo. Instaladores, compactados e pastas nunca entram.
+- Depois disso, o app move só os arquivos que chegarem, com histórico e desfazer. O que já estava no lugar não muda.
+- O que a pessoa reverter ou trouxer de volta não é movido de novo.
+- Funciona com a janela fechada. Pausar vale para todas as regras; ao retomar, o app arruma o que chegou na pausa.
 - A Lixeira sempre pede aprovação.
 
 ## Tags

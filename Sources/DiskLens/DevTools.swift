@@ -126,7 +126,7 @@ enum DevTools {
             do {
                 for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!)
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1)
                 await scan(model)
                 check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
                 check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
@@ -173,22 +173,84 @@ enum DevTools {
                 model.alert = nil
                 let onScreen = model.suggestions.map(\.id)
                 try tagLikeFinder(home + "/Documents/GitHub", ["Aulas\n0", "Projeto\n2"])
-                await model.refreshTags()
+                await model.refreshFromFinder()
                 check("tag criada no Finder aparece sem nova análise", model.tagged.first { $0.name == "GitHub" }?.tags == ["Aulas", "Projeto"] && model.tagNames.contains("Projeto") && model.suggestions.map(\.id) == onScreen)
                 try tagLikeFinder(home + "/Documents/GitHub", ["Projeto\n2", "Casa\n0", "Viagem\n0", "Estudo\n0", "Banco\n0", "Saúde\n0", "Fotos\n0", "Aulas\n0"])
-                await model.refreshTags()
+                await model.refreshFromFinder()
                 check("mais de seis tags, todas na lista", model.tagged.first { $0.name == "GitHub" }?.tags.count == 8)
                 if let photos {
                     model.place = "Documentos"
                     for (screen, name) in [(Screen.tags, "tags"), (.explore, "explorar"), (.review, "revisar-tags")] { model.screen = screen; await save(Shell().environment(model), CGSize(width: 1280, height: 860), screen == .explore, photos, "fluxo-\(name)") }
                 }
+                // a pessoa muda no Finder um arquivo que já recebeu tag
+                let bill = home + "/Downloads/Nota fiscal.pdf", moved = home + "/Documents/Escola/Nota fiscal.pdf"
+                await model.addTag("Escola Azul", to: bill)
+                try manager.createDirectory(atPath: home + "/Documents/Escola", withIntermediateDirectories: true)
+                try manager.moveItem(atPath: bill, toPath: moved)
+                await model.refreshFromFinder()
+                check("arquivo mudado no Finder sai de Revisar e de Organizar", !model.suggestions.flatMap(\.paths).contains(bill) && !(model.groups["Downloads"] ?? []).flatMap(\.files).map(\.source).contains(bill))
+                if let item = model.suggestions.first(where: { $0.kind == .tag }) { model.renameTag(item, to: "Outra", own: [:], always: false) }
+                check("renomear outra sugestão não traz de volta", !model.suggestions.flatMap(\.paths).contains(bill))
+                if let record = model.history.first { model.undo(record.id) }
+                while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+                check("reverter acha o arquivo na pasta nova e tira só a tag", FinderTag.read(moved).isEmpty && manager.fileExists(atPath: moved))
+                try manager.moveItem(atPath: moved, toPath: bill)
+                try manager.removeItem(atPath: home + "/Documents/Escola")
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
+                try await testRule(model, home, photos)
             } catch { check("erro: \(error)", false) }
             try? manager.removeItem(atPath: base)
             UserDefaults(suiteName: "disk-lens-dev")?.removePersistentDomain(forName: "disk-lens-dev")
             exit(0)
         }
+    }
+
+    /// Aprova uma regra, deixa um arquivo chegar, reverte, pausa e desliga.
+    private static func testRule(_ model: AppModel, _ home: String, _ photos: URL?) async throws {
+        func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: home + "/" + path) }
+        func arrive(_ name: String) throws { try Data(repeating: 2, count: 5_000).write(to: URL(fileURLWithPath: home + "/Downloads/" + name)) }
+        func wait(_ seconds: Double, until done: () -> Bool) async { let end = Date.now.addingTimeInterval(seconds); while !done(), .now < end { try? await Task.sleep(for: .milliseconds(50)) } }
+        while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        model.startRules()
+        try arrive("antes.pdf")
+        await wait(2.5) { exists("Documents/PDFs/antes.pdf") }
+        check("sem regra aprovada, nada se mexe", model.rules.list.isEmpty && exists("Downloads/antes.pdf"))
+        if let videos = model.groups["Downloads"]?.first(where: { $0.name == "Vídeos" }) { model.decide("Downloads", videos.id, .keep) }
+        model.askRule("Downloads")
+        check("pedir a regra só abre a aprovação, sem o que a pessoa quis deixar", model.rules.list.isEmpty && model.ruleDraft.map { !$0.kinds.contains(.video) && $0.kinds.contains(.pdf) } == true)
+        if let photos, let draft = model.ruleDraft { for dark in [false, true] { await save(RuleView(place: draft.place, kinds: draft.kinds).environment(model), CGSize(width: 560, height: 640), dark, photos, "regra\(dark ? "-escuro" : "")") } }
+        model.approveRule("Downloads", model.ruleDraft?.kinds ?? [])
+        try await Task.sleep(for: .milliseconds(1100)) // a data de chegada pode vir em segundos inteiros
+        let marked = model.suggestions.map(\.id)
+        try arrive("chegou agora.pdf"); try arrive("filme.mp4"); try arrive("novo.dmg")
+        await wait(8) { exists("Documents/PDFs/chegou agora.pdf") && model.history.first?.author == .rule }
+        check("arquivo novo foi para a pasta certa", exists("Documents/PDFs/chegou agora.pdf") && !exists("Downloads/chegou agora.pdf"))
+        check("o que já estava, os outros tipos e instaladores ficaram", ["antes.pdf", "Prova de cálculo.pdf", "filme.mp4", "novo.dmg", "app.dmg"].allSatisfy { exists("Downloads/" + $0) })
+        check("o histórico diz que foi a regra, e as sugestões continuam", model.history.first?.title == "Arrumar Downloads sozinho" && model.movedToday("Downloads") == 1 && model.suggestions.map(\.id) == marked)
+        if let photos {
+            model.screen = .explore; model.place = "Downloads"; model.isOrganizing = true
+            await save(Shell().environment(model), CGSize(width: 1280, height: 860), false, photos, "regra-ligada")
+            model.screen = .history
+            await save(Shell().environment(model), CGSize(width: 1280, height: 860), false, photos, "regra-historico")
+            for dark in [false, true] { await save(MenuBarView { _ in }.environment(model), CGSize(width: 330, height: 400), dark, photos, "regra-menu\(dark ? "-escuro" : "")") }
+        }
+        if let record = model.history.first { model.undo(record.id) }
+        while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        await wait(3) { !exists("Downloads/chegou agora.pdf") }
+        check("o que foi revertido fica em Downloads", exists("Downloads/chegou agora.pdf"))
+        model.pauseRules(true)
+        try arrive("na pausa.pdf")
+        await wait(2.5) { !exists("Downloads/na pausa.pdf") }
+        check("pausada, a regra não move", exists("Downloads/na pausa.pdf"))
+        if let photos { await save(MenuBarView { _ in }.environment(model), CGSize(width: 330, height: 400), false, photos, "regra-pausada") }
+        model.pauseRules(false)
+        await wait(6) { exists("Documents/PDFs/na pausa.pdf") }
+        check("ao retomar, arruma o que chegou na pausa", exists("Documents/PDFs/na pausa.pdf"))
+        model.turnOffRule("Downloads")
+        try arrive("depois.pdf")
+        await wait(2.5) { !exists("Downloads/depois.pdf") }
+        check("desligada, a regra não move", exists("Downloads/depois.pdf") && model.rules.list.isEmpty)
     }
 
     /// Pergunta, recebe uma proposta, leva para Revisar e aprova, em uma pasta pessoal de mentira.

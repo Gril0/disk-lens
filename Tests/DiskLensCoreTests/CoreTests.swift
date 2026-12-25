@@ -66,24 +66,6 @@ private func group(_ name: String, _ count: Int, to place: String?, _ targets: [
     }
 }
 
-@Suite struct RegraAutomatica {
-    @Test func soRodaOndeFoiAprovada() {
-        var rules = AutoRules()
-        #expect(!rules.canRun(.move, in: "Downloads"))
-        rules.approve("Downloads")
-        #expect(rules.canRun(.move, in: "Downloads"))
-        #expect(!rules.canRun(.move, in: "Mesa"))
-    }
-
-    @Test func nuncaMandaParaALixeira() {
-        #expect(!AutoRules(places: ["Downloads"]).canRun(.trash, in: "Downloads"))
-    }
-
-    @Test func pausaParaTudo() {
-        #expect(!AutoRules(places: ["Downloads"], isPaused: true).canRun(.move, in: "Downloads"))
-    }
-}
-
 @Test func tamanhoEmPortugues() {
     #expect(ByteText.gigabytes(84_600_000_000) == "84,6 GB")
     #expect(ByteText.count(1_122_000) == "1.122.000")

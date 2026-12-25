@@ -104,14 +104,7 @@ struct OrganizeResult: View {
             }
             Spacer(minLength: 0)
             Divider()
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Repetir sozinho aqui").font(.system(size: 14, weight: .semibold))
-                    Text("Em construção").detail()
-                }
-                Spacer()
-                Toggle("Repetir sozinho em \(place)", isOn: .constant(false)).toggleStyle(.switch).labelsHidden().disabled(true)
-            }
+            if AutoRule.folders[place] != nil { RuleSwitch(place: place) }
             Text(summary.text).detail()
             Button("Revisar") { model.reviewOrganize(place) }.buttonStyle(Pill(wide: true)).disabled(summary.isEmpty)
         }
