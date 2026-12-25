@@ -18,7 +18,7 @@ public struct ChangeRequest: Sendable, Equatable {
 
 /// O que ficou registrado de uma mudança aprovada.
 public struct ChangeRecord: Identifiable, Sendable {
-    public enum Author: String, Sendable { case person = "Você", rule = "Regra automática" }
+    public enum Author: String, Sendable { case person = "Você", rule = "Regra automática", assistant = "Sugestão da IA, aprovada por você" }
     public struct Item: Sendable, Equatable {
         public enum Status: String, Sendable { case pending, done, skipped, undone }
         public let position: Int, source: String, bytes: Int64
