@@ -1,6 +1,6 @@
 # Arquitetura
 
-A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. O índice em SQLite, o FSEvents, as tags e a IA ainda são proposta.
+A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. O índice em SQLite, o FSEvents, as tags e as sugestões automáticas da IA ainda são proposta.
 
 ## Partes
 
@@ -47,10 +47,13 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 
 ## IA na nuvem
 
-- **ChatGPT:** "Sign in with ChatGPT", fluxo da OpenAI para apps abertos que rodam na máquina da pessoa. OAuth com PKCE e retorno em `127.0.0.1`, sem chave no app. Está em prévia: conferir a documentação antes de implementar.
+- **ChatGPT:** "Sign in with ChatGPT", fluxo da OpenAI para apps abertos que rodam na máquina da pessoa, em `Sources/DiskLensCore/ChatGPT`. OAuth com PKCE e retorno só em `127.0.0.1`, sem chave no app. O app confere a assinatura da identidade e renova a sessão um pedido de cada vez. Está em prévia: a documentação da OpenAI pode mudar.
 - **Claude:** a Anthropic não permite login do claude.ai em apps de terceiros. Por isso ele entra pelo plugin e pela ponte MCP, dentro do app do próprio Claude.
 - As credenciais ficam nas Chaves do macOS, nunca em arquivo ou no repositório.
 - O agente roda no app; só o modelo fica na nuvem. Ele recebe um resumo das pastas, não o índice inteiro.
+- `DiskBriefing` monta o resumo conforme "O que a IA vê" e dá um código curto a cada item. A IA responde só com esses códigos, nunca com caminhos: o que não está na lista é descartado.
+- Proposta da IA vira sugestão em Revisar e passa pela mesma conferência das outras.
+- A conversa fica na memória e some ao fechar o app. O resumo vai como mensagem, não como instrução.
 - A conexão fica isolada, para poder trocar de provedor depois.
 
 ## Testes

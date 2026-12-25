@@ -10,6 +10,7 @@ struct RootView: View {
         }
         .foregroundStyle(Theme.text).background(Theme.background).ignoresSafeArea()
         .sheet(item: Binding { model.preview } set: { model.preview = $0 }) { ApprovalView(preview: $0) }
+        .sheet(isPresented: Binding { model.chat.showsPlanNotice } set: { model.chat.showsPlanNotice = $0 }) { PlanNoticeView() }
         .overlay { if let work = model.working { WorkingView(work: work) } }
         .alert("Disk Lens", isPresented: Binding { model.alert != nil } set: { if !$0 { model.alert = nil } }) { Button("Entendi") {} } message: { Text(model.alert ?? "") }
     }
