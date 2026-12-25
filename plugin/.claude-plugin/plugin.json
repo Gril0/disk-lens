@@ -1,0 +1,11 @@
+{
+  "name": "disk-lens",
+  "displayName": "Disk Lens",
+  "version": "0.2.0",
+  "description": "O Claude lê a análise do disco feita pelo Disk Lens e manda propostas de limpeza, organização e tags. Quem aprova é você, no app.",
+  "author": { "name": "Gril0" },
+  "homepage": "https://github.com/Gril0/disk-lens",
+  "repository": "https://github.com/Gril0/disk-lens",
+  "license": "MIT",
+  "keywords": ["macos", "disco", "organização", "limpeza"]
+}

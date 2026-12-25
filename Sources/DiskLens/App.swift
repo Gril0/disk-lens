@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         menuBar = MenuBarController(model: model) { [weak self] in self?.showWindow() }
         model.startRules()
+        model.bridge.start(model)
         // Ao ligar o Mac, fica só o ícone lá em cima. Aberto pela pessoa, mostra a janela.
         if !LoginItem.launchedAtLogin || !model.isOnboarded { showWindow() }
     }

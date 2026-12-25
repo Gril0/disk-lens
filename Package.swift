@@ -9,6 +9,8 @@ let package = Package(
         // Regras e modelos, sem interface: é o que os testes cobrem.
         .target(name: "DiskLensCore", swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "DiskLens", dependencies: ["DiskLensCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Ponte MCP: só repassa pedidos ao app.
+        .executableTarget(name: "disk-lens-mcp", dependencies: ["DiskLensCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "DiskLensCoreTests", dependencies: ["DiskLensCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

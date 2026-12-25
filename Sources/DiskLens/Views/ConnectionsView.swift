@@ -9,7 +9,7 @@ struct ConnectionsView: View {
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 14) {
                     ChatGPTCard()
-                    service("sparkles", .ember, "Claude", "Você conversa no app do Claude, pelo plugin. Ele lê a análise e manda propostas para Revisar.", "Instalar plugin")
+                    ClaudeCard()
                     service("server.rack", .violet, "ai-center", "Os seus agentes analisam e mandam propostas para Revisar.", "Conectar")
                 }
                 DataSharingCard().frame(width: 340).fixedSize(horizontal: false, vertical: true)

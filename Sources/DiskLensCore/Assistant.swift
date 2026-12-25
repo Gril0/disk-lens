@@ -72,7 +72,7 @@ public struct DiskBriefing: Sendable {
     }
 
     /// Um nome de arquivo pode ter qualquer coisa: sem quebras de linha nem caracteres invisíveis, e curto.
-    private static func clean(_ text: String) -> String {
+    static func clean(_ text: String) -> String {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format }).prefix(120))
     }
 

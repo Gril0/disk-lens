@@ -114,14 +114,16 @@ final class AppModel {
     private let defaults: UserDefaults
     let chat: ChatConnection
     let conversation = Conversation()
+    let bridge: Bridge
     private var scanner: DiskScanner?
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
     init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
-         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = []) {
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = [], socketPath: String = LocalSocket.defaultPath) {
         self.home = home
         self.settle = settle
         self.ignoring = ignoring
+        bridge = Bridge(defaults: defaults, socketPath: socketPath)
         hiddenPlaces = Set(defaults.stringArray(forKey: "iaSemLugares") ?? [])
         suggestsAlone = defaults.bool(forKey: "iaSozinha")
         self.defaults = defaults
@@ -153,6 +155,15 @@ final class AppModel {
     func windowOpened() {
         refreshAccess()
         if isOnboarded, report == nil { startScan() }
+    }
+
+    /// A análise pronta, para quem pede de fora do app. Se ainda não houve nenhuma, faz uma: é só leitura.
+    func readyReport() async -> DiskReport? {
+        guard isOnboarded || !ignoring.isEmpty else { return nil }
+        if report == nil, !isScanning { startScan() }
+        let limit = Date.now.addingTimeInterval(60)
+        while report == nil, isScanning, .now < limit { try? await Task.sleep(for: .milliseconds(200)) }
+        return report
     }
 
     func refreshAccess() {

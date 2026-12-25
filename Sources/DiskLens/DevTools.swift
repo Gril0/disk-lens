@@ -9,6 +9,7 @@ import SwiftUI
 ///   `--teste-janela` confere se o Dock acompanha a janela
 ///   `--teste-mudancas` move e manda para a Lixeira de verdade arquivos criados ali mesmo, em uma pasta temporária, e reverte
 ///   `--teste-conversa [PASTA]` conversa com uma OpenAI de mentira e aprova a proposta
+///   `--teste-ponte` fala com o app pela ponte MCP, como o Claude faria, em uma pasta pessoal de mentira
 ///   `--teste-fluxo [PASTA]` analisa, organiza, aprova e reverte em uma pasta pessoal de mentira, pelos mesmos comandos dos botões
 @MainActor
 enum DevTools {
@@ -37,6 +38,7 @@ enum DevTools {
         if arguments.contains("--teste-janela") { testWindow(model); return true }
         if arguments.contains("--teste-mudancas") { testChanges(); return true }
         if let index = arguments.firstIndex(of: "--teste-conversa") { testTalk(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
+        if arguments.contains("--teste-ponte") { testBridge(); return true }
         if let index = arguments.firstIndex(of: "--teste-fluxo") { testFlow(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
         if let index = arguments.firstIndex(of: "--icone"), arguments.count > index + 1 { drawIcon(URL(fileURLWithPath: arguments[index + 1])); return true }
         guard let index = arguments.firstIndex(of: "--fotos"), arguments.count > index + 1 else { return false }
@@ -379,6 +381,59 @@ enum DevTools {
                 model.sharesNames = true; model.sharesSizes = true
             } catch { check("erro: \(error)", false) }
             UserDefaults(suiteName: "disk-lens-dev-conversa")?.removePersistentDomain(forName: "disk-lens-dev-conversa")
+            try? manager.removeItem(atPath: base)
+            exit(0)
+        }
+    }
+
+    /// A ponte de verdade, em outro processo, falando com este app.
+    private static func testBridge() {
+        let manager = FileManager.default, base = "/private" + NSTemporaryDirectory().replacingOccurrences(of: "/private", with: "") + "disk-lens-\(UUID().uuidString)", home = base + "/casa"
+        let socket = "/tmp/disk-lens-\(ProcessInfo.processInfo.processIdentifier).sock", suite = "disk-lens-dev-ponte"
+        func talk(_ lines: [String]) async throws -> [[String: Any]] {
+            let process = Process(), input = Pipe(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("disk-lens-mcp")
+            process.environment = ["DISK_LENS_SOCKET": socket]
+            process.standardInput = input; process.standardOutput = output
+            try process.run()
+            input.fileHandleForWriting.write(Data((lines.joined(separator: "\n") + "\n").utf8))
+            try input.fileHandleForWriting.close()
+            let data = await Task.detached { output.fileHandleForReading.readDataToEndOfFile() }.value
+            return data.split(separator: 10).compactMap { try? JSONSerialization.jsonObject(with: Data($0)) as? [String: Any] }
+        }
+        func text(_ answer: [String: Any]?) -> String { (((answer?["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "" }
+        let hello = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"teste","version":"1"}}}"#
+        let summary = #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"resumo_do_disco","arguments":{}}}"#
+        Task {
+            do {
+                for folder in ["Documents", "Downloads", "Movies"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
+                try Data(repeating: 1, count: 90_000).write(to: URL(fileURLWithPath: home + "/Downloads/fatura de luz.pdf"))
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: suite)!, ignoring: allBut(home), socketPath: socket)
+                model.bridge.start(model)
+                var answers = try await talk([hello, summary])
+                check("desligada, a ponte responde, mas não mostra nada do disco", answers.count == 2 && text(answers.last).contains("não respondeu") && !manager.fileExists(atPath: socket))
+                model.bridge.setClaude(true)
+                answers = try await talk([hello, #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, #"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, summary, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"buscar_no_disco","arguments":{"texto":"fatura"}}}"#])
+                let info = text(answers.count == 4 ? answers[2] : nil)
+                check("ligada, lista as ferramentas e entrega o resumo, sem caminhos", answers.count == 4 && info.contains("fatura de luz.pdf") && !info.contains(base) && !info.contains("/casa"))
+                check("a busca diz onde está, sem o caminho completo", text(answers.last).contains("\"onde\":\"Downloads\"") && !text(answers.last).contains(base))
+                let id = info.split(separator: "\n").first.map { String($0.dropFirst("Código do resumo: ".count)) } ?? ""
+                func propose(_ id: String) -> String { #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"propor_mudancas","arguments":{"resumo":"\#(id)","propostas":[{"tipo":"mover","titulo":"Guardar a fatura","motivo":"Conta de casa","itens":["a1"],"lugar":"Documentos","pasta":"Casa"}]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"# }
+                answers = try await talk([propose("rfalso")])
+                check("proposta com resumo desconhecido é recusada", text(answers.last).contains("não vale mais") && !model.suggestions.contains(where: \.isExtra))
+                answers = try await talk([propose(id)])
+                let item = model.suggestions.first(where: \.isExtra)
+                check("a proposta chega em Revisar, desmarcada, e nada muda no disco", item?.title == "Guardar a fatura" && item?.isOn == false && item?.reason.hasPrefix("Proposta do Claude") == true && manager.fileExists(atPath: home + "/Downloads/fatura de luz.pdf"))
+                answers = try await talk([propose(id), #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"aprovar","arguments":{}}}"#])
+                check("repetida não entra de novo, e não existe ferramenta de aprovar", model.suggestions.filter(\.isExtra).count == 1 && (answers.last?["error"] as? [String: Any])?["code"] as? Int == -32602)
+                model.sharesNames = false; model.sharesSizes = false
+                answers = try await talk([summary])
+                check("com tudo desligado em \"O que a IA vê\", nada sai", text(answers.last).contains("não liberou") && !text(answers.last).contains("fatura"))
+                model.sharesNames = true; model.sharesSizes = true
+                model.bridge.setClaude(false)
+                check("desligar fecha a ponte na hora", !manager.fileExists(atPath: socket))
+            } catch { check("erro: \(error)", false) }
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
             try? manager.removeItem(atPath: base)
             exit(0)
         }
