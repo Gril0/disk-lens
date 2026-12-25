@@ -87,6 +87,9 @@ final class AppModel {
     var ruleDraft: RuleDraft?
     /// por que uma regra não está funcionando
     private(set) var ruleProblem: String?
+    /// arquivos que a regra não move ainda porque parecem estar em uso
+    private(set) var filesInUse: [String] = []
+    @ObservationIgnored var notify: (RuleNotice) -> Void = { Notices.shared.post($0) }
     @ObservationIgnored private var organizer: AutoOrganizer?
     @ObservationIgnored private var watchers: [String: FolderWatcher] = [:]
     @ObservationIgnored private var ruleTimer: Task<Void, Never>?
@@ -140,7 +143,7 @@ final class AppModel {
         access = FullDiskAccessChecker().check()
         alert = problem
         loadHistory()
-        organizer = store.map { AutoOrganizer(store: $0, settle: settle) }
+        organizer = store.map { AutoOrganizer(store: $0, settle: settle) { AutoOrganizer.isBusy($0, hasEditor: Editors.isRunning) } }
     }
 
     var isScanning: Bool { progress != nil }
@@ -561,7 +564,10 @@ final class AppModel {
     var editsVideo: Bool { report?.profiles.contains { $0.name == "Edição de vídeo" } ?? false }
 
     /// Lê as regras gravadas e começa a vigiar. Chamada ao abrir o app, mesmo sem janela.
-    func startRules() { changeRules { _ in } }
+    func startRules() {
+        changeRules { _ in }
+        if !rules.list.isEmpty { Notices.shared.askPermission() }
+    }
 
     /// Abre a aprovação. Nada é ligado aqui.
     func askRule(_ place: String) {
@@ -576,6 +582,7 @@ final class AppModel {
         ruleDraft = nil
         guard let rule = AutoRule(place: place, kinds: kinds) else { return }
         changeRules { try $0.approve(rule) }
+        Notices.shared.askPermission()
     }
 
     func turnOffRule(_ place: String) { changeRules { try $0.turnOff(place) } }
@@ -612,7 +619,7 @@ final class AppModel {
     private func checkRules(wait: TimeInterval? = nil) {
         ruleTimer?.cancel()
         ruleTimer = nil
-        guard !rules.active.isEmpty else { ruleProblem = nil; return }
+        guard !rules.active.isEmpty else { ruleProblem = nil; filesInUse = []; return }
         guard !isCheckingRules else { mustCheckAgain = true; return }
         // durante uma mudança ou uma conferência, espera a pessoa terminar
         guard working == nil, preview == nil, let organizer, let executor = executor() else { return checkRules(in: 5, then: wait) }
@@ -624,6 +631,11 @@ final class AppModel {
             switch result {
             case let .success(outcome):
                 ruleProblem = outcome.unreadable.isEmpty ? nil : "Sem acesso a \(outcome.unreadable.formatted(.list(type: .and).locale(Locale(identifier: "pt_BR"))))"
+                filesInUse = outcome.inUse
+                for record in outcome.records {
+                    let place = rules.list.first { record.items.first?.source.hasPrefix($0.folder(in: home) + "/") == true }?.place ?? ""
+                    if let notice = RuleNotice(record, place: place, home: home) { notify(notice) }
+                }
                 if !outcome.records.isEmpty { loadHistory(); forget(Set(outcome.records.flatMap(\.items).filter { $0.status == .done }.map(\.source))) }
                 if mustCheckAgain { mustCheckAgain = false; return checkRules() }
                 let next = wait ?? settle + 1

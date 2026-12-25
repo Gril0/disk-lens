@@ -278,6 +278,8 @@ enum DevTools {
         func arrive(_ name: String) throws { try Data(repeating: 2, count: 5_000).write(to: URL(fileURLWithPath: home + "/Downloads/" + name)) }
         func wait(_ seconds: Double, until done: () -> Bool) async { let end = Date.now.addingTimeInterval(seconds); while !done(), .now < end { try? await Task.sleep(for: .milliseconds(50)) } }
         while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        var notices: [RuleNotice] = []
+        model.notify = { notices.append($0) }
         model.startRules()
         try arrive("antes.pdf")
         await wait(2.5) { exists("Documents/PDFs/antes.pdf") }
@@ -289,10 +291,12 @@ enum DevTools {
         model.approveRule("Downloads", model.ruleDraft?.kinds ?? [])
         try await Task.sleep(for: .milliseconds(1100)) // a data de chegada pode vir em segundos inteiros
         let marked = model.suggestions.map(\.id)
-        try arrive("chegou agora.pdf"); try arrive("filme.mp4"); try arrive("novo.dmg")
+        try arrive("chegou agora.pdf"); try arrive("filme.mp4"); try arrive("novo.dmg"); try arrive("editando.xlsx"); try arrive("~$editando.xlsx")
         await wait(8) { exists("Documents/PDFs/chegou agora.pdf") && model.history.first?.author == .rule }
         check("arquivo novo foi para a pasta certa", exists("Documents/PDFs/chegou agora.pdf") && !exists("Downloads/chegou agora.pdf"))
         check("o que já estava, os outros tipos e instaladores ficaram", ["antes.pdf", "Prova de cálculo.pdf", "filme.mp4", "novo.dmg", "app.dmg"].allSatisfy { exists("Downloads/" + $0) })
+        check("avisou uma vez, com o arquivo no lugar novo", notices.map(\.title) == ["chegou agora.pdf foi movido"] && notices.first?.body == "De Downloads para Documentos › PDFs." && notices.first?.paths == [home + "/Documents/PDFs/chegou agora.pdf"])
+        check("planilha aberta no Excel não sai do lugar", exists("Downloads/editando.xlsx") && model.filesInUse == [home + "/Downloads/editando.xlsx"])
         check("o histórico diz que foi a regra, e as sugestões continuam", model.history.first?.title == "Arrumar Downloads sozinho" && model.movedToday("Downloads") == 1 && model.suggestions.map(\.id) == marked)
         if let photos {
             model.screen = .explore; model.place = "Downloads"; model.isOrganizing = true

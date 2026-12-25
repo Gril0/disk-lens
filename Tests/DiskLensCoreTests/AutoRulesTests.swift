@@ -91,7 +91,33 @@ private final class Setup: @unchecked Sendable {
         let setup = try Setup()
         try setup.approve(); try setup.write("Downloads/a.pdf")
         #expect(try await setup.pass(setup.organizer(isOpen: { _ in true })).isEmpty)
+        let organizer = setup.organizer(isOpen: { _ in true }); _ = try await organizer.check(setup.executor)
+        #expect(try await organizer.check(setup.executor, now: .now.addingTimeInterval(120)).inUse == [setup.home + "/Downloads/a.pdf"])
         #expect(setup.has("Downloads/a.pdf"))
+    }
+
+    @Test func arquivoEmEdicaoEspera() async throws {
+        let setup = try Setup(), path = setup.home + "/Downloads/relatorio.docx", now = Date.now
+        try setup.write("Downloads/relatorio.docx")
+        func open(_ date: Date) { var value = timespec(tv_sec: Int(date.timeIntervalSince1970), tv_nsec: 0); setxattr(path, "com.apple.lastuseddate#PS", &value, MemoryLayout<timespec>.size, 0, 0) }
+        func busy(_ hours: Double, _ hasEditor: Bool) -> Bool { AutoOrganizer.isBusy(path, now: now.addingTimeInterval(hours * 3600)) { _ in hasEditor } }
+        #expect(!busy(0, true)) // nunca aberto: o programa estar aberto não segura
+        open(now.addingTimeInterval(-90 * 86400))
+        #expect(!busy(0, true)) // aberto antes de chegar aqui também não
+        open(now.addingTimeInterval(5))
+        #expect(busy(0.1, false) && !busy(1, false)) // meia hora depois de abrir
+        #expect(busy(7, true) && !busy(9, true)) // com o editor aberto, até 8 horas
+    }
+
+    @Test func travaDoOfficeELibreOffice() throws {
+        let setup = try Setup()
+        for (name, lock) in [("relatorio.docx", "~$latorio.docx"), ("a.xlsx", "~$a.xlsx"), ("nota.odt", ".~lock.nota.odt#")] {
+            let path = setup.home + "/Downloads/" + name
+            try setup.write("Downloads/" + name)
+            #expect(!AutoOrganizer.hasLock(path))
+            try setup.write("Downloads/" + lock)
+            #expect(AutoOrganizer.hasLock(path) && AutoOrganizer.isBusy(path) { _ in false }, "\(name)")
+        }
     }
 
     @Test func sabeQuandoOutroProgramaUsaOArquivo() throws {

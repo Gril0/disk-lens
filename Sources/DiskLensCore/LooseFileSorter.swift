@@ -22,9 +22,9 @@ public enum LooseFileSorter {
     /// uma extensão qualquer deste tipo
     static func ending(_ kind: Kind) -> String? { extensions[kind]?.min() }
 
-    /// escondidos e downloads que ainda não terminaram ficam de fora
+    /// escondidos, travas do Office e downloads que ainda não terminaram ficam de fora
     public static func isIgnored(_ name: String) -> Bool {
-        name.hasPrefix(".") || ["crdownload", "download", "part", "partial", "tmp"].contains((name as NSString).pathExtension.lowercased())
+        name.hasPrefix(".") || name.hasPrefix("~$") || ["crdownload", "download", "part", "partial", "tmp"].contains((name as NSString).pathExtension.lowercased())
     }
 
     /// sem acento e em minúsculas, para comparar
