@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Compila, monta "build/Disk Lens.app", assina e abre.
+#   ./build.sh            compila e abre da pasta do projeto
+#   ./build.sh --install  compila, instala em ~/Applications e abre de lá (necessário para abrir junto com o Mac)
+#   ./build.sh --no-open  só compila
+set -euo pipefail
+cd "$(dirname "$0")"
+
+swift build -c release --product DiskLens
+BIN="$(swift build -c release --show-bin-path)/DiskLens"
+APP="build/Disk Lens.app"
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp "$BIN" "$APP/Contents/MacOS/DiskLens"
+mkdir -p "$APP/Contents/Resources"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.gril0.disk-lens</string>
+  <key>CFBundleName</key><string>Disk Lens</string>
+  <key>CFBundleExecutable</key><string>DiskLens</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleDevelopmentRegion</key><string>pt-BR</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+if security find-certificate -c "Disk Lens Local" >/dev/null 2>&1; then
+  codesign --force --sign "Disk Lens Local" "$APP"
+else
+  codesign --force --sign - "$APP"
+  echo "dica: rode ./make-cert.sh uma vez, para o macOS não esquecer o Acesso Total ao Disco a cada compilação"
+fi
+echo "pronto: $APP"
+
+if [ "${1:-}" = "--install" ]; then
+  mkdir -p "$HOME/Applications"
+  pkill -x DiskLens 2>/dev/null || true
+  rm -rf "$HOME/Applications/Disk Lens.app"
+  cp -R "$APP" "$HOME/Applications/Disk Lens.app"
+  APP="$HOME/Applications/Disk Lens.app"
+  echo "instalado: $APP"
+fi
+
+if [ "${1:-}" != "--no-open" ]; then
+  pkill -x DiskLens 2>/dev/null || true
+  open "$APP"
+fi

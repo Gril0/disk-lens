@@ -1,0 +1,166 @@
+#if DEBUG
+import AppKit
+import DiskLensCore
+import SwiftUI
+
+/// Só em desenvolvimento:
+///   `--fotos PASTA` desenha todas as telas em PNG, sem abrir janela na tela
+///   `--icone ARQUIVO` desenha o ícone do app
+///   `--teste-janela` confere se o Dock acompanha a janela
+///   `--teste-mudancas` move e manda para a Lixeira de verdade arquivos criados ali mesmo, em uma pasta temporária, e reverte
+///   `--teste-fluxo [PASTA]` analisa, organiza, aprova e reverte em uma pasta pessoal de mentira, pelos mesmos comandos dos botões
+@MainActor
+enum DevTools {
+    static func run(_ model: AppModel) -> Bool {
+        let arguments = CommandLine.arguments
+        if arguments.contains("--teste-janela") { testWindow(model); return true }
+        if arguments.contains("--teste-mudancas") { testChanges(); return true }
+        if let index = arguments.firstIndex(of: "--teste-fluxo") { testFlow(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
+        if let index = arguments.firstIndex(of: "--icone"), arguments.count > index + 1 { drawIcon(URL(fileURLWithPath: arguments[index + 1])); return true }
+        guard let index = arguments.firstIndex(of: "--fotos"), arguments.count > index + 1 else { return false }
+        let folder = URL(fileURLWithPath: arguments[index + 1])
+        Task {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            await scan(model)
+            for dark in [false, true] {
+                let suffix = dark ? "-escuro" : ""
+                for screen in Screen.allCases {
+                    model.screen = screen
+                    await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "\(screen)\(suffix)")
+                }
+                model.screen = .explore; model.place = "Downloads"; model.isOrganizing = true
+                await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "organize\(suffix)")
+                model.place = "Documentos"; model.isOrganizing = false
+                if let item = model.suggestions.first(where: { $0.kind == .move }), let index = model.suggestions.firstIndex(where: { $0.id == item.id }) {
+                    model.suggestions[index].isOn = true
+                    if let caches = model.suggestions.firstIndex(where: { $0.id == "caches" }) { model.suggestions[caches].isOn = true }
+                    model.prepareApproval()
+                    while model.preview == nil { try? await Task.sleep(for: .milliseconds(50)) }
+                    await save(ApprovalView(preview: model.preview!).environment(model), CGSize(width: 720, height: 620), dark, folder, "approval\(suffix)")
+                    model.preview = nil
+                }
+                for step in 0..<3 { await save(WelcomeView(step: step).environment(model), CGSize(width: 1280, height: 860), dark, folder, "welcome\(step)\(suffix)") }
+                await save(MenuBarView { _ in }.environment(model), CGSize(width: 330, height: 372), dark, folder, "menubar\(suffix)")
+            }
+            exit(0)
+        }
+        return true
+    }
+
+    private static func check(_ name: String, _ passed: Bool) { print(passed ? "ok     " : "FALHOU ", name) }
+
+    private static func testWindow(_ model: AppModel) {
+        let controller = MainWindowController(model: model)
+        Task {
+            check("sem janela, fora do Dock", NSApp.activationPolicy() == .accessory)
+            controller.show()
+            check("com janela, no Dock", NSApp.activationPolicy() == .regular)
+            try? await Task.sleep(for: .milliseconds(300))
+            NSApp.windows.first { $0.title == "Disk Lens" }?.performClose(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("fechou a janela, saiu do Dock e continua rodando", NSApp.activationPolicy() == .accessory && NSApp.isRunning)
+            controller.show()
+            check("abre de novo", NSApp.windows.contains { $0.title == "Disk Lens" && $0.isVisible })
+            exit(0)
+        }
+    }
+
+    private static func testChanges() {
+        let manager = FileManager.default, base = "/private" + NSTemporaryDirectory().replacingOccurrences(of: "/private", with: "") + "disk-lens-\(UUID().uuidString)", home = base + "/casa"
+        do {
+            for name in ["Documents", "Downloads"] { try manager.createDirectory(atPath: "\(home)/\(name)", withIntermediateDirectories: true) }
+            let note = home + "/Downloads/teste disk lens.pdf", installer = home + "/Downloads/teste disk lens.dmg"
+            for file in [note, installer] { try Data("teste".utf8).write(to: URL(fileURLWithPath: file)) }
+            let executor = ChangeExecutor(safety: SafetyGuard(home: home), store: try ChangeStore(path: base + "/historico.sqlite"))
+            let moved = try executor.run(.move, title: "mover", [ChangeRequest(source: note, folder: home + "/Documents/PDFs")])
+            check("moveu para a pasta nova", manager.fileExists(atPath: home + "/Documents/PDFs/teste disk lens.pdf") && moved.count(.done) == 1)
+            check("reverteu a mudança de lugar", try executor.undo(moved.id).count(.undone) == 1 && manager.fileExists(atPath: note))
+            let trashed = try executor.run(.trash, title: "lixeira", [ChangeRequest(source: installer)])
+            check("foi para a Lixeira do Mac: \(trashed.items[0].result?.short ?? trashed.items[0].note)", trashed.count(.done) == 1 && !manager.fileExists(atPath: installer))
+            let back = try executor.undo(trashed.id)
+            check("voltou da Lixeira \(back.items[0].note)", back.count(.undone) == 1 && manager.fileExists(atPath: installer))
+        } catch { check("erro: \(error)", false) }
+        try? manager.removeItem(atPath: base)
+        exit(0)
+    }
+
+    /// Espera o scan de verdade, só leitura.
+    private static func scan(_ model: AppModel) async {
+        model.startScan()
+        while model.isScanning { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+
+    /// O caminho inteiro pelos mesmos comandos dos botões, em uma pasta pessoal de mentira.
+    private static func testFlow(photos: URL?) {
+        let manager = FileManager.default, base = "/private" + NSTemporaryDirectory().replacingOccurrences(of: "/private", with: "") + "disk-lens-\(UUID().uuidString)", home = base + "/casa"
+        func exists(_ path: String) -> Bool { manager.fileExists(atPath: home + "/" + path) }
+        let files = ["Downloads/Prova de cálculo.pdf", "Downloads/Nota fiscal.pdf", "Downloads/aula.mp4", "Downloads/musica.mp3", "Downloads/app.dmg", "Documents/GitHub/site/package.json"]
+        Task {
+            do {
+                for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
+                for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite")
+                await scan(model)
+                check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
+                check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
+                if let installers = model.groups["Downloads"]?.first(where: { $0.name == "Instaladores" }) { model.decide("Downloads", installers.id, .trash) }
+                model.reviewOrganize("Downloads")
+                check("Organizar leva mover e Lixeira para Revisar", Set(model.chosen.map(\.kind)) == [.move, .trash])
+                // um arquivo muda entre a análise e a aprovação
+                try manager.setAttributes([.modificationDate: Date.now.addingTimeInterval(900)], ofItemAtPath: home + "/Downloads/musica.mp3")
+                check("instaladores aparecem uma vez só, e só eles contam para a Lixeira", model.shownSuggestions == 2 && model.chosen.filter { $0.kind == .trash }.flatMap(\.paths).count == 1)
+                model.prepareApproval()
+                while model.preview == nil { try await Task.sleep(for: .milliseconds(30)) }
+                let preview = model.preview!
+                check("a conferência separa o que mudou", preview.count == 4 && preview.steps.flatMap(\.blocked).map(\.reason) == ["Mudou depois da análise"])
+                check("conferir não mexe em nada", files.allSatisfy(exists))
+                if let photos {
+                    try manager.createDirectory(at: photos, withIntermediateDirectories: true)
+                    await save(Shell().environment(model), CGSize(width: 1280, height: 860), false, photos, "fluxo-revisar")
+                    await save(ApprovalView(preview: preview).environment(model), CGSize(width: 720, height: 620), false, photos, "fluxo-aprovar")
+                }
+                model.confirm(preview)
+                while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+                check("arquivos no lugar novo", exists("Documents/Faculdade/Prova de cálculo.pdf") && exists("Documents/Recibos/Nota fiscal.pdf") && exists("Movies/Aulas/aula.mp4"))
+                check("o que mudou ficou onde estava, o instalador saiu", exists("Downloads/musica.mp3") && !exists("Downloads/app.dmg"))
+                check("dois registros no histórico, na tela de Histórico", model.history.count == 2 && model.screen == .history)
+                if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), false, photos, "fluxo-historico") }
+                for record in model.history {
+                    model.undo(record.id)
+                    while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+                }
+                check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
+                if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
+            } catch { check("erro: \(error)", false) }
+            try? manager.removeItem(atPath: base)
+            exit(0)
+        }
+    }
+
+    private static func drawIcon(_ file: URL) {
+        let icon = ZStack {
+            RoundedRectangle(cornerRadius: 186, style: .continuous).fill(LinearGradient(colors: [Color(0xFFFFFF, 0xFFFFFF), Color(0xE4E9FA, 0xE4E9FA)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 824, height: 824).shadow(color: .black.opacity(0.25), radius: 16, y: 10)
+            Rings(used: 0.64, cleanup: 0.145, organized: 0.38, size: 610, line: 62)
+        }
+        .frame(width: 1024, height: 1024)
+        let renderer = ImageRenderer(content: icon)
+        if let image = renderer.cgImage { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file) }
+        exit(0)
+    }
+
+    private static func save(_ view: some View, _ size: CGSize, _ dark: Bool, _ folder: URL, _ name: String) async {
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: view.foregroundStyle(Theme.text).background(Theme.background))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try? await Task.sleep(for: .milliseconds(120))
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: image)
+        try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+        window.close()
+    }
+}
+#endif

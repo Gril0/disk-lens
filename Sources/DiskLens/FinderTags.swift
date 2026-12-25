@@ -1,0 +1,46 @@
+import CoreServices
+import DiskLensCore
+import Foundation
+
+/// Um arquivo ou pasta que já tem tag do Finder.
+struct TaggedItem: Identifiable, Sendable {
+    enum Kind: String, CaseIterable, Sendable { case folder = "Pastas", pdf = "PDFs", sheet = "Planilhas", image = "Imagens", other = "Outros" }
+    var id: String { path }
+    let path: String, tags: [String], isFolder: Bool, lastUse: Date?
+
+    var name: String { (path as NSString).lastPathComponent }
+    var folder: String { ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent }
+    var kind: Kind {
+        if isFolder { return .folder }
+        switch LooseFileSorter.kind(name) {
+        case .pdf: return .pdf
+        case .sheet: return .sheet
+        case .image: return .image
+        default: return .other
+        }
+    }
+
+    /// cor fixa por nome, para a mesma tag ter sempre a mesma cor
+    static func hue(_ tag: String) -> Hue {
+        let colors: [Hue] = [.yellow, .blue, .violet, .pink, .teal, .orange, .sky, .green]
+        return colors[tag.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colors.count]
+    }
+}
+
+enum FinderTags {
+    /// Pergunta ao Spotlight, que já tem isso pronto. Só lê.
+    static func read(home: String) -> [TaggedItem] {
+        guard let query = MDQueryCreate(nil, "kMDItemUserTags == '*'" as CFString, nil, nil) else { return [] }
+        MDQuerySetSearchScope(query, [home] as CFArray, 0)
+        guard MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return [] }
+        return (0..<MDQueryGetResultCount(query)).compactMap { index in
+            guard let raw = MDQueryGetResultAtIndex(query, index) else { return nil }
+            let item = unsafeBitCast(raw, to: MDItem.self)
+            guard let path = MDItemCopyAttribute(item, kMDItemPath) as? String, let tags = MDItemCopyAttribute(item, "kMDItemUserTags" as CFString) as? [String] else { return nil }
+            // o Spotlight junta a cor ao nome: "Trabalho\n4"
+            let names = tags.map { String($0.split(separator: "\n").first ?? "") }.filter { !$0.isEmpty }
+            let type = MDItemCopyAttribute(item, kMDItemContentType) as? String
+            return TaggedItem(path: path, tags: names, isFolder: type == "public.folder", lastUse: MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date)
+        }
+    }
+}
