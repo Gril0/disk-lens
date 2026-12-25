@@ -3,7 +3,7 @@
 #   ./build.sh            compila e abre da pasta do projeto
 #   ./build.sh --install  compila, instala em ~/Applications e abre de lá (necessário para abrir junto com o Mac)
 #   ./build.sh --no-open  só compila
-#   ./build.sh --zip      compila e gera o arquivo para distribuir, em build/
+#   ./build.sh --dmg      compila e gera o instalador para distribuir, em build/
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -50,12 +50,17 @@ else
 fi
 echo "pronto: $APP ($VERSION)"
 
-if [ "${1:-}" = "--zip" ]; then
-  ZIP="build/Disk-Lens-$VERSION.zip"
-  rm -f "$ZIP"
-  ditto -c -k --keepParent "$APP" "$ZIP" # o zip comum estraga a assinatura
-  echo "arquivo: $ZIP"
-  shasum -a 256 "$ZIP"
+if [ "${1:-}" = "--dmg" ]; then
+  DMG="build/Disk-Lens-$VERSION.dmg"
+  STAGE="$(mktemp -d)"
+  trap 'rm -rf "$STAGE"' EXIT
+  ditto "$APP" "$STAGE/Disk Lens.app" # a cópia comum pode estragar a assinatura
+  ln -s /Applications "$STAGE/Aplicativos"
+  cp docs/PRIMEIRA-ABERTURA.txt "$STAGE/Leia antes de abrir.txt"
+  rm -f "$DMG"
+  hdiutil create -quiet -volname "Disk Lens" -srcfolder "$STAGE" -format UDZO -fs HFS+ "$DMG"
+  hdiutil verify -quiet "$DMG"
+  (cd build && shasum -a 256 "$(basename "$DMG")" | tee "$(basename "$DMG").sha256")
   exit 0
 fi
 

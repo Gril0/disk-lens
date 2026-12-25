@@ -1,0 +1,11 @@
+DISK LENS (BETA)
+
+1. Arraste o Disk Lens para a pasta Aplicativos.
+2. Abra o Disk Lens. O macOS vai avisar que não conseguiu verificar o app. Clique em OK.
+3. Vá em Ajustes do Sistema > Privacidade e Segurança, role até o fim e clique em Abrir Mesmo Assim.
+4. Confirme com a sua senha ou o Touch ID. Isso só acontece na primeira vez.
+
+O aviso aparece porque a beta ainda não tem a verificação paga da Apple.
+O código é aberto: https://github.com/Gril0/disk-lens
+
+Precisa de um Mac com Apple Silicon (M1 ou mais novo) e macOS 26.
