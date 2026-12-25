@@ -19,7 +19,7 @@ enum Main {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     // as ferramentas de desenvolvimento nunca abrem o histórico de verdade
-    let model = CommandLine.arguments.contains { $0.hasPrefix("--") } ? AppModel(storePath: NSTemporaryDirectory() + "disk-lens-dev/\(ProcessInfo.processInfo.processIdentifier).sqlite", secrets: DevTools.MemoryStore()) : AppModel()
+    let model = CommandLine.arguments.contains { $0.hasPrefix("--") } ? AppModel(storePath: NSTemporaryDirectory() + "disk-lens-dev/\(ProcessInfo.processInfo.processIdentifier).sqlite", secrets: DevTools.MemoryStore(), socketPath: "/tmp/disk-lens-dev-\(ProcessInfo.processInfo.processIdentifier).sock", tokens: DevTools.MemoryStore(), port: 0) : AppModel()
     #else
     let model = AppModel()
     #endif

@@ -10,25 +10,12 @@ struct ConnectionsView: View {
                 VStack(spacing: 14) {
                     ChatGPTCard()
                     ClaudeCard()
-                    service("server.rack", .violet, "ai-center", "Os seus agentes analisam e mandam propostas para Revisar.", "Conectar")
+                    NetworkCard()
                 }
                 DataSharingCard().frame(width: 340).fixedSize(horizontal: false, vertical: true)
             }
             Label("Nenhuma conexão pode aprovar, apagar ou ligar regras. Isso é só com você, aqui no app.", systemImage: "hand.raised.fill").detail(14)
         }
-    }
-
-    private func service(_ symbol: String, _ hue: Hue, _ name: String, _ detail: String, _ action: String) -> some View {
-        HStack(spacing: 16) {
-            Tile(symbol: symbol, hue: hue, size: 48)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 10) { Text(name).title(18); Badge(text: "em construção", background: Theme.violetSoft, color: Theme.violetText) }
-                Text(detail).detail(14).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 16)
-            Button(action) {}.buttonStyle(Pill()).fixedSize().disabled(true)
-        }
-        .padding(20).background(Theme.card, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 

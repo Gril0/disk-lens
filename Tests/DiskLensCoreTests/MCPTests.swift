@@ -109,3 +109,79 @@ private let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
         await #expect(throws: LocalSocket.Problem.self) { try await Task.detached { try LocalSocket.ask(path, "x", Data()) }.value }
     }
 }
+
+@Suite struct MCPPelaRede {
+    private let token = "dl_certo"
+    private var gate: HTTPGate { HTTPGate(token: token, server: echo) }
+    private func request(_ body: String = #"{"jsonrpc":"2.0","id":1,"method":"ping"}"#, _ change: (inout HTTPRequest) -> Void = { _ in }) -> HTTPRequest {
+        var request = HTTPRequest(method: "POST", path: "/mcp", headers: ["authorization": "Bearer dl_certo", "content-type": "application/json"], body: Data(body.utf8))
+        change(&request)
+        return request
+    }
+
+    @Test func soEntraComOToken() async {
+        #expect(await gate.respond(to: request()).status == 200)
+        for value in [nil, "dl_certo", "Bearer dl_cert", "Bearer dl_certo2", "Bearer ", "Basic dl_certo"] { #expect(await gate.respond(to: request { $0.headers["authorization"] = value }).status == 401, "\(value ?? "nada")") }
+        #expect(HTTPGate.isSame([1, 2], [1, 2]) && !HTTPGate.isSame([], [1]) && !HTTPGate.isSame([1, 2, 3], [1, 2]))
+    }
+
+    @Test func tentativasDemaisBloqueiamPorUmMinuto() async {
+        let gate = gate, start = Date.now
+        for _ in 0..<10 { #expect(await gate.respond(to: request { $0.headers["authorization"] = "Bearer x" }, now: start).status == 401) }
+        #expect(await gate.respond(to: request(), now: start.addingTimeInterval(5)).status == 429)
+        #expect(await gate.respond(to: request(), now: start.addingTimeInterval(61)).status == 200)
+    }
+
+    @Test func navegadorEPedidoEstranhoSaoRecusados() async {
+        #expect(await gate.respond(to: request { $0.headers["origin"] = "http://192.168.0.9" }).status == 403)
+        #expect(await gate.respond(to: request { $0.method = "GET" }).status == 405)
+        #expect(await gate.respond(to: request { $0.path = "/" }).status == 404)
+        #expect(await gate.respond(to: request { $0.headers["content-type"] = "text/plain" }).status == 415)
+        #expect(await gate.respond(to: request(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)).status == 202)
+    }
+
+    @Test func cabecalhosDaVersaoAtualPrecisamBater() async {
+        let body = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"resumo_do_disco","arguments":{},\#(meta)}}"#
+        let good = ["mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "resumo_do_disco"]
+        #expect(await gate.respond(to: request(body) { $0.headers.merge(good) { $1 } }).status == 200)
+        for name in good.keys { #expect(await gate.respond(to: request(body) { $0.headers.merge(good) { $1 }; $0.headers[name] = nil }).status == 400, "sem \(name)") }
+        #expect(await gate.respond(to: request { $0.headers["mcp-protocol-version"] = "2025-06-18" }).status == 200)
+        #expect(await gate.respond(to: request { $0.headers["mcp-protocol-version"] = "1999-01-01" }).status == 400)
+    }
+
+    @Test func soEnderecoDeRedeParticular() {
+        for text in ["192.168.0.20", " 10.0.0.5 ", "172.16.1.1", "100.100.1.2", "127.0.0.1", "fd00::1", "::1", "::ffff:192.168.0.20"] { #expect(PeerAddress(text) != nil, "\(text)") }
+        for text in ["8.8.8.8", "172.32.0.1", "192.168.0", "10.1", "2001:4860::1", "casa.local", "", "192.168.0.0/24", "0.0.0.0", "::"] { #expect(PeerAddress(text) == nil, "\(text)") }
+        #expect(PeerAddress("::ffff:192.168.0.20") == PeerAddress("192.168.0.20") && PeerAddress("192.168.0.20") != PeerAddress("192.168.0.21"))
+    }
+
+    @Test func leituraDoPedido() {
+        func parse(_ text: String) -> NetworkServer.Parsed { NetworkServer.parse(Data(text.utf8)) }
+        #expect(parse("POST /mcp?x=1 HTTP/1.1\r\nContent-Length: 2\r\nA: b\r\n\r\n{}") == .complete(HTTPRequest(method: "POST", path: "/mcp", headers: ["content-length": "2", "a": "b"], body: Data("{}".utf8))))
+        #expect(parse("POST /mcp HTTP/1.1\r\nContent-Length: 5\r\n\r\n{}") == .incomplete && parse("POST /mcp HTTP/1.1\r\nA: b") == .incomplete)
+        #expect(parse("POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n") == .refused(411) && parse("POST /mcp HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n") == .refused(413))
+        #expect(parse("POST /mcp HTTP/1.1\r\nA: b\r\na: c\r\n\r\n") == .refused(400) && parse("POST /mcp HTTP/1.1\r\nContent-Length: -1\r\n\r\n") == .refused(400) && parse(String(repeating: "a", count: 20_000)) == .refused(431))
+    }
+
+    @Test func conexaoDeVerdadeSoDoEnderecoCerto() async throws {
+        func open(_ address: String) async throws -> (NetworkServer, UInt16) {
+            let (states, feed) = AsyncStream.makeStream(of: NetworkServer.State.self)
+            let server = try NetworkServer(port: 0, allowed: #require(PeerAddress(address)), token: token, version: "1", call: { tool, _ in ToolReply(tool) }) { feed.yield($0) }
+            guard case let .ready(port)? = await states.first(where: { if case .ready = $0 { true } else { false } }) else { throw CocoaError(.featureUnsupported) }
+            return (server, port)
+        }
+        func ask(_ port: UInt16) async throws -> Int? {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!, timeoutInterval: 5)
+            request.httpMethod = "POST"; request.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8)
+            request.setValue("Bearer dl_certo", forHTTPHeaderField: "Authorization"); request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            return (try await URLSession(configuration: .ephemeral).data(for: request).1 as? HTTPURLResponse)?.statusCode
+        }
+        let (server, port) = try await open("127.0.0.1")
+        #expect(try await ask(port) == 200)
+        server.stop()
+        let (other, otherPort) = try await open("192.168.77.77")
+        await #expect(throws: URLError.self) { _ = try await ask(otherPort) } // token certo, endereço errado
+        other.stop()
+        #expect(NetworkServer.newToken() != NetworkServer.newToken() && NetworkServer.newToken().count > 40)
+    }
+}

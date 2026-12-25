@@ -8,7 +8,7 @@ struct ClaudeCard: View {
 
     var body: some View {
         let bridge = model.bridge
-        ConnectionCard(symbol: "sparkles", hue: .ember, name: "Claude", detail: "Você conversa no Claude Code ou no app do Claude, pelo plugin. Ele lê a análise e manda propostas para Revisar.", isOn: bridge.isClaudeOn, problem: bridge.claudeProblem) {
+        ConnectionCard(symbol: "sparkles", hue: .ember, name: "Claude", detail: "Você conversa no Claude Code, pelo plugin. Ele lê a análise e manda propostas para Revisar.", isOn: bridge.isClaudeOn, problem: bridge.claudeProblem) {
             Button("Como instalar") { isShowing = true }.buttonStyle(Pill(kind: .plain)).fixedSize()
         } set: { bridge.setClaude($0) }
         .sheet(isPresented: $isShowing) { ClaudeSetupView() }

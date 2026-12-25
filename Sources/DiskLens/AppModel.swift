@@ -122,11 +122,11 @@ final class AppModel {
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
     init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
-         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = [], socketPath: String = LocalSocket.defaultPath) {
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = [], socketPath: String = LocalSocket.defaultPath, tokens: SecretStore = KeychainStore(service: "com.gril0.disk-lens.rede"), port: UInt16 = Bridge.defaultPort) {
         self.home = home
         self.settle = settle
         self.ignoring = ignoring
-        bridge = Bridge(defaults: defaults, socketPath: socketPath)
+        bridge = Bridge(defaults: defaults, socketPath: socketPath, tokens: tokens, port: port)
         hiddenPlaces = Set(defaults.stringArray(forKey: "iaSemLugares") ?? [])
         suggestsAlone = defaults.bool(forKey: "iaSozinha")
         self.defaults = defaults

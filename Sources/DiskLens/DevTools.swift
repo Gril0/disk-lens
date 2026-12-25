@@ -9,7 +9,7 @@ import SwiftUI
 ///   `--teste-janela` confere se o Dock acompanha a janela
 ///   `--teste-mudancas` move e manda para a Lixeira de verdade arquivos criados ali mesmo, em uma pasta temporária, e reverte
 ///   `--teste-conversa [PASTA]` conversa com uma OpenAI de mentira e aprova a proposta
-///   `--teste-ponte` fala com o app pela ponte MCP, como o Claude faria, em uma pasta pessoal de mentira
+///   `--teste-ponte [PASTA]` fala com o app pela ponte MCP e pela rede, como o Claude e o ai-center fariam, em uma pasta pessoal de mentira
 ///   `--teste-fluxo [PASTA]` analisa, organiza, aprova e reverte em uma pasta pessoal de mentira, pelos mesmos comandos dos botões
 @MainActor
 enum DevTools {
@@ -140,7 +140,7 @@ enum DevTools {
             do {
                 for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1, ignoring: allBut(home))
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1, ignoring: allBut(home), socketPath: "/tmp/disk-lens-fluxo.sock", tokens: MemoryStore(), port: 0)
                 await scan(model)
                 check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
                 check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
@@ -333,7 +333,7 @@ enum DevTools {
                 try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/Downloads/app.dmg"))
                 let secrets = MemoryStore(), network = FakeNetwork()
                 secrets.save(Data(#"{"hostID":"h","clientID":"c","email":"ana@exemplo.com","accessToken":"a","refreshToken":"r","expires":4000000000,"scopes":["chatgpt.tokens.use.direct"]}"#.utf8))
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: secrets, network: network, defaults: UserDefaults(suiteName: "disk-lens-dev-conversa")!, ignoring: allBut(home))
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: secrets, network: network, defaults: UserDefaults(suiteName: "disk-lens-dev-conversa")!, ignoring: allBut(home), socketPath: "/tmp/disk-lens-conversa.sock", tokens: MemoryStore(), port: 0)
                 await model.chat.load()
                 check("a conta de teste está conectada", model.chat.status.canUsePlan && model.chat.model?.name == "Modelo de teste")
                 await scan(model)
@@ -412,7 +412,7 @@ enum DevTools {
             do {
                 for folder in ["Documents", "Downloads", "Movies"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 try Data(repeating: 1, count: 90_000).write(to: URL(fileURLWithPath: home + "/Downloads/fatura de luz.pdf"))
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: suite)!, ignoring: allBut(home), socketPath: socket)
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: suite)!, ignoring: allBut(home), socketPath: socket, tokens: MemoryStore(), port: 0)
                 model.bridge.start(model)
                 var answers = try await talk([hello, summary])
                 check("desligada, a ponte responde, mas não mostra nada do disco", answers.count == 2 && text(answers.last).contains("não respondeu") && !manager.fileExists(atPath: socket))
@@ -434,6 +434,39 @@ enum DevTools {
                 answers = try await talk([summary])
                 check("com tudo desligado em \"O que a IA vê\", nada sai", text(answers.last).contains("não liberou") && !text(answers.last).contains("fatura"))
                 model.sharesNames = true; model.sharesSizes = true
+                // pela rede: mesmo pedido, com endereço e token
+                @MainActor func post(_ token: String?, _ body: String = summary) async -> (status: Int?, text: String) {
+                    var request = URLRequest(url: URL(string: "http://127.0.0.1:\(model.bridge.port)/mcp")!, timeoutInterval: 5)
+                    request.httpMethod = "POST"; request.httpBody = Data(body.utf8); request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                    guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request) else { return (nil, "") }
+                    return ((response as? HTTPURLResponse)?.statusCode, text((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]))
+                }
+                check("a rede começa fechada e sem token", !model.bridge.isNetworkOn && model.bridge.token == nil)
+                model.bridge.openNetwork(PeerAddress("127.0.0.1")!)
+                while model.bridge.port == 0, model.bridge.networkProblem == nil { try await Task.sleep(for: .milliseconds(20)) }
+                let token = model.bridge.token ?? "", remote = await post(token)
+                check("pela rede, com o token, o resumo chega", remote.status == 200 && remote.text.contains("fatura de luz.pdf") && !remote.text.contains(base))
+                let without = await post(nil)
+                check("sem o token, nada sai", without.status == 401 && without.text.isEmpty)
+                let code = remote.text.split(separator: "\n").first.map { String($0.dropFirst("Código do resumo: ".count)) } ?? ""
+                _ = await post(token, #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"propor_mudancas","arguments":{"resumo":"\#(code)","propostas":[{"tipo":"tag","titulo":"Marcar contas","itens":["a1"],"tag":"Casa"}]}}}"#)
+                check("a proposta da rede chega identificada e desmarcada", model.suggestions.contains { $0.title == "Marcar contas" && !$0.isOn && $0.reason.hasPrefix("Proposta recebida pela rede") })
+                model.bridge.renewToken()
+                try await Task.sleep(for: .milliseconds(400))
+                let old = await post(token), new = await post(model.bridge.token)
+                check("trocar o token derruba o antigo", old.status == 401 && new.status == 200)
+                if let photos = CommandLine.arguments.last, photos.hasPrefix("/"), photos != CommandLine.arguments[0] {
+                    let folder = URL(fileURLWithPath: photos)
+                    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                    model.screen = .connections
+                    for dark in [false, true] { await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "conexoes\(dark ? "-escuro" : "")") }
+                    await save(NetworkSetupView(address: "192.168.0.20").environment(model), CGSize(width: 540, height: 520), false, folder, "rede")
+                    await save(ClaudeSetupView(), CGSize(width: 540, height: 340), false, folder, "claude")
+                }
+                model.bridge.closeNetwork()
+                let closed = await post(model.bridge.token)
+                check("desligar fecha a rede na hora", closed.status == nil && !model.bridge.isNetworkOn)
                 model.bridge.setClaude(false)
                 check("desligar fecha a ponte na hora", !manager.fileExists(atPath: socket))
             } catch { check("erro: \(error)", false) }
