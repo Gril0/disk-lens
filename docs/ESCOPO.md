@@ -21,18 +21,53 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 
 ## Organização
 
-- Você pede à IA para organizar uma pasta e recebe um plano: o que criar, mover e renomear.
-- Tags do Finder são sugeridas conforme o contexto de cada pasta.
-- Dá para aprovar tudo, só uma parte ou editar antes.
+- Fica no Explorar, no modo Organizar, e vale para os lugares principais: Documentos, Downloads, Mesa, Vídeos, Música, Fotos, Nuvem e Apps.
+- Cada tipo vai para a pasta certa: vídeos para Vídeos, áudios para Música, imagens para Fotos, textos e planilhas para Documentos.
+- O app cria pastas por assunto, pelo nome e tipo dos arquivos. Ler o conteúdo é opcional e começa desligado.
+- Para cada grupo, a pessoa escolhe Mover, Deixar ou Lixeira, e vê antes como vai ficar.
+- Pasta criada por app (GitHub, Steam, jogos) recebe tag, mas não é movida nem renomeada.
 - As mesmas mudanças podem ser feitas à mão, sem IA.
+
+### Repetir sozinho
+
+- Começa desligado. A pessoa aprova a regra uma vez para cada lugar.
+- Depois disso, o app move só os arquivos novos, com histórico e desfazer.
+- A Lixeira sempre pede aprovação.
+
+## Tags
+
+- Tag do Finder é para assunto, como Faculdade ou Trabalho. Tipo e origem são filtros do app.
+- A tela de Tags junta tudo de um assunto, mesmo em lugares diferentes.
+- Um projeto de código conta como um item só; os arquivos de dentro não recebem tag.
+
+## IA
+
+- **Conversa:** responde sobre o disco e traz propostas prontas para revisar.
+- **Agente:** depois da análise, sugere limpezas, tags e organização, também pelo estilo de uso da pessoa.
+- **ChatGPT dentro do app:** a pessoa entra com a conta dela e usa o próprio plano. Atende a conversa e o agente.
+- **Claude pelo plugin:** a conversa acontece no app do Claude, que lê a análise e manda propostas para Revisar.
+- **ai-center:** agentes externos, também só com leitura e proposta.
+- Sem conexão ou sem internet, análise, exploração e limpeza por regras continuam funcionando.
 
 ## Como uma mudança acontece
 
 1. **Proposta:** feita por você, por uma regra do app ou pela IA.
 2. **Revisão:** o app mostra cada item, com antes e depois.
-3. **Aprovação:** só a pessoa, no app. O MCP não tem ferramenta para aprovar.
+3. **Aprovação:** só a pessoa, no app: item a item ou por uma regra que ela aprovou para aquele lugar. A IA e o MCP não aprovam.
 4. **Conferência:** antes de executar, o app verifica se os arquivos ainda são os mesmos.
 5. **Execução e histórico:** cada passo é registrado e pode ser desfeito enquanto o arquivo existir.
+
+## Dúvidas
+
+- O que o app não reconhece vira uma pergunta: a pessoa explica com as próprias palavras ou escolhe uma resposta.
+- O que não pôde ser lido aparece com o motivo e o que dá para fazer.
+- Responder não apaga nada. "Pode ir para a Lixeira" só leva o item para Revisar.
+
+## Onde o app aparece
+
+- **Barra de menus:** ícone sempre presente, com o estado do disco e as funções automáticas.
+- **Dock:** só enquanto a janela está aberta. Fechar a janela não encerra o app.
+- **Início junto com o Mac:** abre só o ícone. Vem marcado nas boas-vindas, e a pessoa pode desmarcar.
 
 ## Permissões
 

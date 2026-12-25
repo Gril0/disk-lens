@@ -1,6 +1,6 @@
 # Arquitetura
 
-Proposta inicial, a confirmar depois do design.
+A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. O índice em SQLite, o FSEvents, as tags e a IA ainda são proposta.
 
 ## Partes
 
@@ -17,6 +17,8 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 
 - **Estimativa:** `statfs`, que informa itens e espaço em uso no volume.
 - **Percurso:** `getattrlistbulk`, que traz os metadados de muitos itens por chamada, com várias pastas em paralelo.
+- **Paralelismo:** seis linhas de trabalho. Medido em um M5, usar mais não acelerou.
+- **Tempo medido:** 1,07 milhão de itens em 4 a 6 segundos (dezembro de 2026, Apple M5, com parte já na memória do sistema). Meta: até 10 segundos por milhão de itens.
 - **Índice:** SQLite local.
 - **Atualização:** FSEvents, para reler só o que mudou.
 
@@ -28,6 +30,13 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - Arquivos que estão só no iCloud não podem ser baixados por causa da análise.
 - Não seguir links simbólicos nem entrar em outros volumes sem pedido.
 
+## Mudanças no disco
+
+- `SafetyGuard` confere cada item logo antes de mexer: dentro da pasta pessoal, sem atalho no caminho, sem ter mudado desde a análise, fora de pastas de apps e do sistema. Da Biblioteca, só saem caches de apps fechados que não são da Apple.
+- Mover usa `renamex_np` com `RENAME_EXCL`: nunca sobrescreve. Se o nome já existe, vira "nota 2.pdf".
+- O registro é gravado antes da mudança, em SQLite. Se o app parar no meio, ao abrir ele olha o disco e acerta o registro.
+- Reverter confere se é o mesmo arquivo e devolve ao lugar. Só apaga pastas que o próprio app criou e que estejam vazias.
+
 ## MCP
 
 - **Leitura:** resumo do disco, pastas, maiores itens, busca.
@@ -36,8 +45,22 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - Nomes de arquivos são dados, nunca instruções para a IA.
 - Por padrão a IA recebe só metadados. Conteúdo, apenas nas pastas liberadas.
 
+## IA na nuvem
+
+- **ChatGPT:** "Sign in with ChatGPT", fluxo da OpenAI para apps abertos que rodam na máquina da pessoa. OAuth com PKCE e retorno em `127.0.0.1`, sem chave no app. Está em prévia: conferir a documentação antes de implementar.
+- **Claude:** a Anthropic não permite login do claude.ai em apps de terceiros. Por isso ele entra pelo plugin e pela ponte MCP, dentro do app do próprio Claude.
+- As credenciais ficam nas Chaves do macOS, nunca em arquivo ou no repositório.
+- O agente roda no app; só o modelo fica na nuvem. Ele recebe um resumo das pastas, não o índice inteiro.
+- A conexão fica isolada, para poder trocar de provedor depois.
+
+## Testes
+
+- Swift Testing, com o caminho do framework das Command Line Tools informado ao `swift test`.
+- Sempre em pastas temporárias.
+
 ## Em aberto
+
 
 - **Conexão com o ai-center:** ele roda em outra máquina e não alcança uma ponte local. As opções são o app oferecer MCP pela rede com token ou o app se conectar ao ai-center.
 - **Assinatura:** certificado local para uso próprio; distribuir para outras pessoas pede conta de desenvolvedor da Apple.
-- **Metas de tempo:** definir depois de medir a varredura em um disco real.
+- **Índice:** hoje o mapa fica na memória e é refeito quando o app abre.
