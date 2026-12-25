@@ -211,6 +211,15 @@ final class AppModel {
         return (DiskReport(scan: scan, estimate: estimate, home: home, tags: tags, preferences: preferences, lastUse: FinderTags.lastUse, appName: Self.appName), tagged)
     }
 
+    #if DEBUG
+    /// só para as imagens do README
+    func showDemo(_ report: DiskReport, _ tagged: [TaggedItem]) {
+        self.report = report; self.tagged = tagged
+        estimate = report.estimate; groups = report.groups; suggestions = report.suggestions; doubts = report.doubts
+        access = .granted
+    }
+    #endif
+
     func cancelScan() {
         scanner?.cancel()
         scanner = nil

@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Só em desenvolvimento:
 ///   `--fotos PASTA` desenha todas as telas em PNG, sem abrir janela na tela
+///   `--demonstracao PASTA` desenha as telas do README, com um Mac inventado
 ///   `--icone ARQUIVO` desenha o ícone do app
 ///   `--teste-janela` confere se o Dock acompanha a janela
 ///   `--teste-mudancas` move e manda para a Lixeira de verdade arquivos criados ali mesmo, em uma pasta temporária, e reverte
@@ -41,6 +42,7 @@ enum DevTools {
         if arguments.contains("--teste-ponte") { testBridge(); return true }
         if let index = arguments.firstIndex(of: "--teste-fluxo") { testFlow(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
         if let index = arguments.firstIndex(of: "--icone"), arguments.count > index + 1 { drawIcon(URL(fileURLWithPath: arguments[index + 1])); return true }
+        if let index = arguments.firstIndex(of: "--demonstracao"), arguments.count > index + 1 { DemoPhotos.run(URL(fileURLWithPath: arguments[index + 1])); return true }
         guard let index = arguments.firstIndex(of: "--fotos"), arguments.count > index + 1 else { return false }
         let folder = URL(fileURLWithPath: arguments[index + 1])
         Task {
