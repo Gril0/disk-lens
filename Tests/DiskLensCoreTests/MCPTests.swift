@@ -38,6 +38,17 @@ private let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
         for word in ["aprov", "execut", "apag", "remov", "regra"] { #expect(!DiskTools.names.contains { $0.contains(word) }) }
     }
 
+    /// O que a extensão e o plugin prometem precisa ser o que a ponte entrega.
+    @Test func extensaoEPluginBatemComAPonte() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        func json(_ path: String) throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent(path))) as? [String: Any]) }
+        let manifest = try json("extension/manifest.json"), tools = try #require(manifest["tools"] as? [[String: Any]]), server = try #require(manifest["server"] as? [String: Any])
+        #expect(Set(tools.compactMap { $0["name"] as? String }) == DiskTools.names)
+        #expect(server["entry_point"] as? String == "server/ponte.sh" && (server["mcp_config"] as? [String: Any])?["args"] as? [String] == ["${__dirname}/server/ponte.sh"])
+        #expect(try (json("plugin/.mcp.json")["mcpServers"] as? [String: Any])?.keys.sorted() == ["disk-lens"])
+        #expect(FileManager.default.isExecutableFile(atPath: root.appendingPathComponent("plugin/scripts/ponte.sh").path))
+    }
+
     @Test func errosDoProtocolo() async {
         #expect(code(await ask("nada")) == -32700)
         #expect(code(await ask("[]")) == -32600)

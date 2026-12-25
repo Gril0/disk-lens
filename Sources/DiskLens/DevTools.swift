@@ -504,7 +504,7 @@ enum DevTools {
                     model.screen = .connections
                     for dark in [false, true] { await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "conexoes\(dark ? "-escuro" : "")") }
                     await save(NetworkSetupView(address: "192.168.0.20").environment(model), CGSize(width: 540, height: 520), false, folder, "rede")
-                    await save(ClaudeSetupView(), CGSize(width: 540, height: 340), false, folder, "claude")
+                    for dark in [false, true] { await save(ClaudeSetupView().environment(model), CGSize(width: 560, height: 600), dark, folder, "claude\(dark ? "-escuro" : "")") }
                 }
                 model.bridge.closeNetwork()
                 let closed = await post(model.bridge.token)

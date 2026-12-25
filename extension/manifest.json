@@ -1,0 +1,30 @@
+{
+  "manifest_version": "0.3",
+  "name": "disk-lens",
+  "display_name": "Disk Lens",
+  "version": "0.2.0",
+  "description": "Converse sobre o disco do seu Mac e receba propostas para aprovar no Disk Lens.",
+  "long_description": "O Claude lê a análise feita pelo app Disk Lens e manda propostas de limpeza, organização e tags. Nada muda no disco até você aprovar, na tela Revisar do app.\n\nPrecisa do Disk Lens instalado e com a chave **Claude** ligada em Conexões. O que o Claude lê segue **O que a IA vê**, no app.",
+  "author": { "name": "Gril0", "url": "https://github.com/Gril0" },
+  "repository": { "type": "git", "url": "https://github.com/Gril0/disk-lens" },
+  "homepage": "https://github.com/Gril0/disk-lens",
+  "support": "https://github.com/Gril0/disk-lens/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/ponte.sh",
+    "mcp_config": {
+      "command": "/bin/sh",
+      "args": ["${__dirname}/server/ponte.sh"]
+    }
+  },
+  "tools": [
+    { "name": "resumo_do_disco", "description": "Mostra espaço, maiores pastas, sugestões e arquivos soltos" },
+    { "name": "buscar_no_disco", "description": "Procura pastas e arquivos pelo nome" },
+    { "name": "maiores_arquivos", "description": "Lista os maiores arquivos, com o último uso" },
+    { "name": "propor_mudancas", "description": "Manda propostas para você aprovar no Disk Lens" }
+  ],
+  "keywords": ["mac", "disco", "organização", "limpeza"],
+  "license": "MIT",
+  "compatibility": { "platforms": ["darwin"] }
+}
