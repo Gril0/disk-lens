@@ -15,6 +15,11 @@ struct RootView: View {
     }
 }
 
+enum AppInfo {
+    /// "0.1.0-beta", do arquivo VERSION, colocado no app pelo build.sh
+    static let version = Bundle.main.object(forInfoDictionaryKey: "DiskLensVersion") as? String ?? "de desenvolvimento"
+}
+
 struct Shell: View {
     @Environment(AppModel.self) private var model
 
@@ -73,6 +78,7 @@ struct Shell: View {
                 Text("Macintosh HD").font(.system(size: 13, weight: .semibold))
                 Meter(value: model.usedShare, color: Hue.azure.color)
                 if let estimate = model.estimate { Text("\(ByteText.size(estimate.freeBytes)) livres de \(ByteText.size(estimate.totalBytes))").detail(12) }
+                Text("Versão \(AppInfo.version)").detail(12)
             }
             .padding(.horizontal, 10)
         }
