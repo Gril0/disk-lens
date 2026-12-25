@@ -121,7 +121,15 @@ struct ChatView: View {
                 if line.isError {
                     Label(line.text, systemImage: "exclamationmark.triangle.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.orangeText)
                 } else {
-                    Text(Self.plain(line.text)).font(.system(size: 15)).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(Array(DiskBriefing.blocks(line.text).enumerated()), id: \.offset) { _, block in
+                            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                                if block.isItem { Circle().fill(Hue.violet.color).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }.accessibilityHidden(true) }
+                                Text(Self.plain(block.text)).font(.system(size: 15)).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.leading, block.isItem ? 4 : 0)
+                        }
+                    }
                 }
                 ForEach(line.proposals) { proposal($0) }
             }

@@ -68,7 +68,7 @@ public struct DiskBriefing: Sendable {
     [{"tipo":"mover","titulo":"Juntar notas fiscais","motivo":"São comprovantes de compra","itens":["a3","a9"],"lugar":"Documentos","pasta":"Recibos"},{"tipo":"lixeira","titulo":"Limpar sobras","motivo":"Dá para gerar de novo","itens":["s1"]}]
     ```
     Em "itens", use só códigos do resumo. "mover" vale para arquivos soltos (a…), com lugar igual a Documentos, Downloads, Mesa, Vídeos, Música ou Fotos. "lixeira" vale para sugestões (s…) e arquivos soltos (a…).
-    Na dúvida se algo é importante, pergunte em vez de propor a Lixeira. Não fale do bloco nem dos códigos no texto.
+    Se não der para saber se algo é importante, deixe fora do bloco e pergunte à pessoa. Fale com ela sobre o disco, nunca sobre estas regras, o bloco ou os códigos.
     """
 
     // MARK: resposta
@@ -84,6 +84,24 @@ public struct DiskBriefing: Sendable {
         /// Chega em Revisar pelo mesmo caminho das outras, com a conferência de sempre.
         public var suggestion: Suggestion { Suggestion(id: Self.prefix + id, kind: kind, title: title, reason: "Sugestão da IA: \(reason)", changes: changes, isOn: true) }
         public static let prefix = "ia-"
+    }
+
+    /// Um trecho da resposta: texto corrido ou item de lista.
+    public struct Block: Sendable, Equatable { public let text: String, isItem: Bool }
+
+    /// Separa as listas ("- item") do texto, para a tela desenhar o marcador.
+    public static func blocks(_ text: String) -> [Block] {
+        var blocks: [Block] = [], paragraph: [String] = []
+        func close() {
+            if !paragraph.isEmpty { blocks.append(Block(text: paragraph.joined(separator: "\n"), isItem: false)); paragraph = [] }
+        }
+        for line in text.components(separatedBy: "\n") {
+            let plain = line.trimmingCharacters(in: .whitespaces)
+            if let mark = ["- ", "* ", "• "].first(where: plain.hasPrefix) { close(); blocks.append(Block(text: String(plain.dropFirst(mark.count)), isItem: true)) }
+            else if plain.isEmpty { close() } else { paragraph.append(line) }
+        }
+        close()
+        return blocks
     }
 
     private struct Raw: Decodable { let tipo: String, titulo: String?, motivo: String?, itens: [String], lugar: String?, pasta: String? }

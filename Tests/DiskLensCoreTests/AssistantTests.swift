@@ -86,6 +86,12 @@ private func block(_ json: String) -> String { "Achei isto.\n```disklens\n\(json
         }
     }
 
+    @Test func listasViramItens() {
+        #expect(DiskBriefing.blocks("Os maiores:\n\n- Steam: 40,9 GB\n* **Claude**\n\nTotal - 50 GB\nfim") == [
+            .init(text: "Os maiores:", isItem: false), .init(text: "Steam: 40,9 GB", isItem: true), .init(text: "**Claude**", isItem: true), .init(text: "Total - 50 GB\nfim", isItem: false),
+        ])
+    }
+
     @Test func blocoNaoApareceEnquantoChega() {
         #expect(DiskBriefing.visible("Oi.\n```disk") == "Oi.\n" && DiskBriefing.visible("Oi.\n```disklens\n[{") == "Oi." && DiskBriefing.visible("Oi") == "Oi")
     }

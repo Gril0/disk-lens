@@ -178,12 +178,12 @@ enum DevTools {
                 await model.chat.load()
                 check("a conta de teste está conectada", model.chat.status.canUsePlan && model.chat.model?.name == "Modelo de teste")
                 await scan(model)
-                network.pieces = ["Achei uma **fatura** solta e um instalador.", " Quer guardar?\n", "```disk", "lens\n[{\"tipo\":\"mover\",\"titulo\":\"Guardar a fatura\",\"motivo\":\"É uma conta de casa\",",
+                network.pieces = ["Achei dois arquivos soltos:\n\n- **fatura de luz**, 90 KB\n- um instalador, 40 KB", "\n\nQuer guardar a fatura?\n", "```disk", "lens\n[{\"tipo\":\"mover\",\"titulo\":\"Guardar a fatura\",\"motivo\":\"É uma conta de casa\",",
                                   "\"itens\":[\"a1\",\"a77\"],\"lugar\":\"Documentos\",\"pasta\":\"Contas de casa\"}]\n```"]
                 model.ask("Arrume meus Downloads")
                 while model.conversation.isAnswering { try await Task.sleep(for: .milliseconds(20)) }
                 let line = model.conversation.lines.last!
-                check("resposta sem o bloco, com uma proposta", line.text == "Achei uma **fatura** solta e um instalador. Quer guardar?" && line.proposals.count == 1 && line.proposals[0].changes.count == 1)
+                check("resposta sem o bloco, com uma proposta", line.text.hasPrefix("Achei dois") && line.text.hasSuffix("Quer guardar a fatura?") && line.proposals.count == 1 && line.proposals[0].changes.count == 1)
                 check("o pedido não leva caminhos", network.sent.count == 1 && !network.sent[0].contains("/casa") && !network.sent[0].contains(base) && network.sent[0].contains("fatura de luz.pdf"))
                 check("nada mudou só por conversar", manager.fileExists(atPath: home + "/Downloads/fatura de luz.pdf") && model.chosen.isEmpty)
                 if let photos {
