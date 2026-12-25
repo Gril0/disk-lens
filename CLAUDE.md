@@ -4,13 +4,18 @@ App nativo de macOS (Swift) para analisar, limpar e organizar o disco. Leia `doc
 
 - Projeto no ai-center: `disk-lens` (memórias e tarefas).
 - Textos do app e documentos em português do Brasil.
-- Compilar só com as Command Line Tools, sem depender do Xcode.
-- Ordem do trabalho: design primeiro, código depois.
+- Compilar só com as Command Line Tools, sem depender do Xcode. Testes com Swift Testing, porque XCTest não vem nelas.
+- Compilar e abrir: `./build.sh`. Testar: `./test.sh`.
+- Conferir aprovar e reverter: `swift run DiskLens --teste-fluxo`, em uma pasta pessoal de mentira.
+- Conferir o visual sem abrir o app: `swift run DiskLens --fotos PASTA` desenha todas as telas.
+- Lógica em `Sources/DiskLensCore`, com teste; interface em `Sources/DiskLens`.
 
 ## Regras que não mudam
 
-- Nenhuma mudança no disco sem aprovação da pessoa no app.
-- O MCP lê e propõe; nunca aprova nem executa.
+- Nenhuma mudança no disco sem aprovação da pessoa no app: item a item ou por uma regra que ela aprovou para aquele lugar.
+- Regra automática só move arquivos novos, com histórico e desfazer. Nunca manda para a Lixeira sozinha.
+- A IA e o MCP leem e propõem; nunca aprovam, executam ou ligam regras.
+- Pasta criada por app recebe tag, mas não é movida nem renomeada.
 - Remover é mandar para a Lixeira.
 - Testes usam pastas temporárias, nunca arquivos reais da pessoa.
 - O repositório é público: nada de endereços internos, tokens ou caminhos pessoais.
