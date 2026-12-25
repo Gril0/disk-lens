@@ -93,6 +93,8 @@ final class AppModel {
     @ObservationIgnored private var isCheckingRules = false
     @ObservationIgnored private var mustCheckAgain = false
     @ObservationIgnored private let settle: TimeInterval
+    /// pastas fora da análise; só os testes usam, para não ler o disco inteiro a cada passo
+    @ObservationIgnored private let ignoring: Set<String>
 
     /// o que pode sair do Mac para a IA; fica guardado entre uma abertura e outra
     var sharesNames: Bool { didSet { UserDefaults.standard.set(!sharesNames, forKey: "iaSemNomes") } }
@@ -109,9 +111,10 @@ final class AppModel {
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
     init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
-         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60) {
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = []) {
         self.home = home
         self.settle = settle
+        self.ignoring = ignoring
         self.defaults = defaults
         tagPreferences = defaults.data(forKey: "nomesDeTags").flatMap { try? JSONDecoder().decode(TagPreferences.self, from: $0) } ?? TagPreferences()
         chat = ChatConnection(secrets: secrets, network: network)
@@ -156,7 +159,7 @@ final class AppModel {
         let home = home, access = access
         estimate = VolumeEstimate.read(Self.dataVolume)
         guard let estimate else { return }
-        let scanner = DiskScanner(root: Self.dataVolume, skipped: ProtectedFolders.toSkip(home: home, access: access), looseFolders: DiskReport.looseFolders(home: home))
+        let scanner = DiskScanner(root: Self.dataVolume, skipped: ProtectedFolders.toSkip(home: home, access: access).union(ignoring), looseFolders: DiskReport.looseFolders(home: home))
         self.scanner = scanner
         progress = DiskScanner.Progress()
         let known = placesFromHistory, preferences = tagPreferences
@@ -179,7 +182,7 @@ final class AppModel {
     nonisolated private static func build(_ scan: ScanResult, _ estimate: VolumeEstimate, _ home: String, _ known: [String], _ preferences: TagPreferences) -> (DiskReport, [TaggedItem]) {
         let tagged = FinderTags.all(home: home, candidates: DiskReport.tagCandidates(scan, home: home) + known)
         let tags = Dictionary(tagged.map { ($0.path, $0.tags) }) { first, _ in first }
-        return (DiskReport(scan: scan, estimate: estimate, home: home, tags: tags, preferences: preferences, appName: Self.appName), tagged)
+        return (DiskReport(scan: scan, estimate: estimate, home: home, tags: tags, preferences: preferences, lastUse: FinderTags.lastUse, appName: Self.appName), tagged)
     }
 
     func cancelScan() {
@@ -260,10 +263,10 @@ final class AppModel {
         if isMine, let index = suggestions.firstIndex(where: { $0.id == item.id }) { suggestions.replaceSubrange(index...index, with: item.renamingTags(names)) }
         guard let report else { return }
         // as outras sugestões também podem mudar com o nome novo
-        let chosen = Set(suggestions.filter { $0.isOn && $0.id.hasPrefix("tag-") }.flatMap(\.paths))
+        let chosen = Set(suggestions.filter { $0.id.hasPrefix("tag-") }.flatMap(\.selected).map(\.source))
         let first = suggestions.firstIndex { $0.id.hasPrefix("tag-") } ?? suggestions.count
         suggestions.removeAll { $0.id.hasPrefix("tag-") }
-        suggestions.insert(contentsOf: report.tagSuggestions(tagPreferences).map { var item = $0; item.isOn = chosen.isSuperset(of: item.paths); return item }, at: min(first, suggestions.count))
+        suggestions.insert(contentsOf: report.tagSuggestions(tagPreferences).map { var item = $0; item.pickOnly(chosen); return item }, at: min(first, suggestions.count))
         forget(Self.missing(Set(suggestions.filter { $0.id.hasPrefix("tag-") }.flatMap(\.paths))))
     }
 
@@ -299,10 +302,10 @@ final class AppModel {
         let home = home, known = placesFromHistory, preferences = tagPreferences
         let (fresh, items) = await Task.detached(priority: .userInitiated) { Self.build(before.scan, before.estimate, home, known, preferences) }.value
         guard !isScanning else { return }
-        let chosen = Set(suggestions.filter(\.isOn).map(\.id)), ready = Set(before.suggestions.map(\.id))
+        let chosen = Dictionary(suggestions.map { ($0.id, Set($0.selected.map(\.source))) }) { first, _ in first }, ready = Set(before.suggestions.map(\.id))
         // o que veio de Organizar, da IA ou das dúvidas continua como a pessoa deixou
         let mine = suggestions.filter { $0.id.hasPrefix("organizar-") || !ready.contains($0.id) }
-        suggestions = fresh.suggestions.filter { !$0.id.hasPrefix("organizar-") }.map { var item = $0; item.isOn = chosen.contains(item.id); return item } + mine
+        suggestions = fresh.suggestions.filter { !$0.id.hasPrefix("organizar-") }.map { var item = $0; item.pickOnly(chosen[item.id] ?? []); return item } + mine
         report = fresh
         tagged = items
         await forgetMissing()
@@ -355,8 +358,34 @@ final class AppModel {
     }
 
     private func replaceOrganize(_ place: String, isOn: Bool) {
+        let old = suggestions.first { $0.id == "organizar-\(place)" }
         suggestions.removeAll { $0.id == "organizar-\(place)" || $0.id == "lixeira-\(place)" }
-        suggestions += Suggestion.organize(place, groups[place] ?? [], isOn: isOn)
+        suggestions += Suggestion.organize(place, groups[place] ?? [], isOn: isOn).map { item in
+            var item = item
+            if let old, old.id == item.id { item.keepDestinations(of: old) }
+            return item
+        }
+    }
+
+    // MARK: escolher itens e destino
+
+    /// Troca o destino em uma sugestão de mover. Nada muda no disco.
+    func send(_ id: String, _ paths: Set<String>, to destination: Destination) {
+        guard let index = suggestions.firstIndex(where: { $0.id == id }) else { return }
+        // "escola" e "Escola" são a mesma pasta no Mac: vale o nome que já existe
+        let name = folderNames(destination.place).first { $0.compare(destination.folder, options: .caseInsensitive) == .orderedSame } ?? destination.folder
+        guard let destination = Destination(place: destination.place, folder: name) else { return }
+        suggestions[index].send(paths, to: destination.path(in: home))
+    }
+
+    func destination(_ change: ChangeRequest) -> Destination? { change.folder.flatMap { Destination(path: $0, home: home) } }
+
+    /// Pastas da pessoa em um lugar, e as que já foram escolhidas ou sugeridas para ele.
+    func folderNames(_ place: String) -> [String] {
+        let existing = places.first { $0.name == place }?.folders.filter { $0.movable && !$0.id.hasSuffix("/") }.map(\.name) ?? []
+        let planned = suggestions.filter { $0.kind == .move }.flatMap(\.changes).compactMap(destination).filter { $0.place == place }.map(\.folder)
+        var seen = Set<String>()
+        return (existing + Set(planned).sorted()).filter { seen.insert($0.lowercased()).inserted && Destination.folderName($0) != nil }
     }
 
     private func executor() -> ChangeExecutor? {
@@ -373,7 +402,7 @@ final class AppModel {
         // tags primeiro, com os itens ainda no lugar de origem; elas vão junto quando o arquivo muda de pasta
         let order: [ChangeKind] = [.tag, .move, .trash]
         let steps = order.flatMap { kind in chosen.filter { $0.kind == kind } }.map { item in
-            (item, item.changes.filter { seen.insert(($0.tag.map { "\($0)|" } ?? "") + $0.source).inserted })
+            (item, item.selected.filter { seen.insert(($0.tag.map { "\($0)|" } ?? "") + $0.source).inserted })
         }
         let editsVideo = editsVideo
         Task {
@@ -389,6 +418,10 @@ final class AppModel {
     }
 
     nonisolated private static func warning(_ item: Suggestion, _ changes: [ChangeRequest], _ editsVideo: Bool) -> String? {
+        if item.isPersonal {
+            let videos = editsVideo && changes.contains { [.video, .audio].contains(LooseFileSorter.kind($0.source)) }
+            return "São arquivos seus, que não dá para gerar de novo.\(videos ? " Vídeos e áudios podem ser de um projeto de edição." : "") Confira cada um."
+        }
         if item.id == "sobras-em-uso" { return "Da próxima vez que abrir estes projetos, vai ser preciso baixar e compilar de novo." }
         if item.kind == .move, editsVideo, changes.contains(where: { [.video, .audio].contains(LooseFileSorter.kind($0.source)) }) {
             return "Projetos de edição podem perder a ligação com vídeos e áudios movidos. Na dúvida, deixe esses de fora."

@@ -159,8 +159,6 @@ public struct DiskBriefing: Sendable {
     }
 
     private static func folder(_ text: String?) -> String? {
-        let name = clean(text ?? "").trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, name.count <= 60, !name.hasPrefix("."), name.rangeOfCharacter(from: CharacterSet(charactersIn: "/:\\")) == nil else { return nil }
-        return name
+        Destination.folderName(clean(text ?? ""))
     }
 }

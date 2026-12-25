@@ -34,16 +34,56 @@ public struct HeavyItem: Identifiable, Sendable { public var id: String { name }
 /// Uma sugestão para a pessoa revisar. Nada acontece sem aprovação.
 public struct Suggestion: Identifiable, Sendable {
     public let id: String, kind: ChangeKind, title: String, reason: String
-    public let changes: [ChangeRequest]
+    public private(set) var changes: [ChangeRequest]
     /// assunto genérico de onde veio uma tag sugerida, para a pessoa poder trocar o nome dele
     public var topic: String?
-    /// nunca vem marcada: quem escolhe é a pessoa
-    public var isOn: Bool
+    /// nunca vem marcada: quem escolhe é a pessoa. Marcar ou desmarcar vale para todos os itens
+    public var isOn: Bool { didSet { if isOn != oldValue { off = [] } } }
+    /// itens que a pessoa deixou de fora de uma sugestão marcada
+    private var off: Set<String> = []
+    /// pastas que a pessoa escolheu no lugar das sugeridas: item → pasta
+    private var sent: [String: String] = [:]
     public var bytes: Int64 { changes.reduce(0) { $0 + $1.bytes } }
     public var count: Int { changes.count }
+    /// arquivos da própria pessoa, que não dá para gerar de novo: não entram na conta do que dá para limpar
+    public var isPersonal: Bool { [Self.bigID, Self.oldID].contains(id) }
+    static let bigID = "grandes-parados", oldID = "downloads-antigos"
     public var paths: [String] { changes.map(\.source) }
     public init(id: String, kind: ChangeKind, title: String, reason: String, changes: [ChangeRequest], isOn: Bool = false, topic: String? = nil) {
         self.id = id; self.kind = kind; self.title = title; self.reason = reason; self.changes = changes; self.isOn = isOn; self.topic = topic
+    }
+
+    /// O que vai mudar se a pessoa aprovar: só os itens marcados.
+    public var selected: [ChangeRequest] { isOn ? changes.filter { !off.contains($0.source) } : [] }
+    public func isPicked(_ path: String) -> Bool { isOn && !off.contains(path) }
+
+    public mutating func pick(_ path: String, _ on: Bool) {
+        guard paths.contains(path), on != isPicked(path) else { return }
+        var picked = Set(selected.map(\.source))
+        if on { picked.insert(path) } else { picked.remove(path) }
+        pickOnly(picked)
+    }
+
+    /// Deixa marcados só estes; item novo na lista nunca entra marcado.
+    public mutating func pickOnly(_ picked: Set<String>) {
+        let left = Set(paths).subtracting(picked)
+        isOn = left.count < Set(paths).count
+        off = isOn ? left : []
+    }
+
+    /// Troca a pasta de destino destes itens. Só muda a sugestão, nada no disco.
+    public mutating func send(_ items: Set<String>, to folder: String) {
+        guard kind == .move else { return }
+        changes = changes.map { change in
+            guard items.contains(change.source) else { return change }
+            sent[change.source] = folder
+            return ChangeRequest(source: change.source, modified: change.modified, folder: folder, bytes: change.bytes)
+        }
+    }
+
+    /// Repete aqui os destinos escolhidos na versão anterior da mesma sugestão.
+    public mutating func keepDestinations(of old: Suggestion) {
+        for (folder, items) in Dictionary(grouping: old.sent, by: \.value) { send(Set(items.map(\.key)).intersection(paths), to: folder) }
     }
 }
 

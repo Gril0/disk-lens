@@ -58,6 +58,7 @@ enum DevTools {
                 model.screen = .explore; model.place = "Downloads"; model.isOrganizing = true
                 await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "organize\(suffix)")
                 model.place = "Documentos"; model.isOrganizing = false
+                if let report = model.report { await save(ExploreView(report: report, search: "aula").environment(model), CGSize(width: 1056, height: 860), dark, folder, "search\(suffix)", wait: 3) }
                 if let item = model.suggestions.first(where: { $0.kind == .move }), let index = model.suggestions.firstIndex(where: { $0.id == item.id }) {
                     model.suggestions[index].isOn = true
                     if let caches = model.suggestions.firstIndex(where: { $0.id == "caches" }) { model.suggestions[caches].isOn = true }
@@ -111,6 +112,17 @@ enum DevTools {
         exit(0)
     }
 
+    /// Tudo o que fica ao lado do caminho até esta pasta: a análise do teste lê só ela.
+    private static func allBut(_ folder: String) -> Set<String> {
+        var skipped = Set<String>(), current = ""
+        for part in folder.split(separator: "/") {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: AppModel.dataVolume + current)) ?? []
+            skipped.formUnion(names.filter { $0 != part }.map { current + "/" + $0 })
+            current += "/" + part
+        }
+        return skipped
+    }
+
     /// Espera o scan de verdade, só leitura.
     private static func scan(_ model: AppModel) async {
         model.startScan()
@@ -126,7 +138,7 @@ enum DevTools {
             do {
                 for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1)
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1, ignoring: allBut(home))
                 await scan(model)
                 check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
                 check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
@@ -198,12 +210,64 @@ enum DevTools {
                 try manager.removeItem(atPath: home + "/Documents/Escola")
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
+                try await testOld(model, home)
+                try await testSearch(model, home, photos)
+                try await testChoices(model, home, photos)
                 try await testRule(model, home, photos)
             } catch { check("erro: \(error)", false) }
             try? manager.removeItem(atPath: base)
             UserDefaults(suiteName: "disk-lens-dev")?.removePersistentDomain(forName: "disk-lens-dev")
             exit(0)
         }
+    }
+
+    /// Um arquivo velho em Downloads que acabou de chegar não pode ser sugerido como antigo.
+    private static func testOld(_ model: AppModel, _ home: String) async throws {
+        while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        let file = home + "/Downloads/baixado agora.pdf"
+        try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: file))
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_500_000_000)], ofItemAtPath: file)
+        await scan(model)
+        check("arquivo com data antiga que acabou de chegar não é \"sem uso\"", !model.suggestions.filter(\.isPersonal).flatMap(\.paths).contains(file) && model.groups["Downloads"]?.flatMap(\.files).contains { $0.source == file } == true)
+        try FileManager.default.removeItem(atPath: file)
+        await scan(model)
+    }
+
+    private static func testSearch(_ model: AppModel, _ home: String, _ photos: URL?) async throws {
+        while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        guard let report = model.report else { return check("análise pronta para a busca", false) }
+        check("a busca acha arquivo sem acento e pasta de dentro", FileSearch.find("calculo", report).map(\.name) == ["Prova de cálculo.pdf"] && FileSearch.find("SITE", report).first?.path == home + "/Documents/GitHub/site")
+        check("texto estranho não vira comando na busca", FileSearch.find("\" || kMDItemFSName == \"*", report).isEmpty && FileSearch.expression("a\"*") == "kMDItemFSName == \"*a\\\"\\**\"cd")
+        check("abrir um resultado leva até a pasta", report.trail(to: home + "/Documents/GitHub/site").map { $0.place == "Documentos" && $0.folders.map(\.name) == ["GitHub", "site"] } == true)
+    }
+
+    /// Desmarca um arquivo, manda outro para uma pasta escolhida e aprova só o que ficou marcado.
+    private static func testChoices(_ model: AppModel, _ home: String, _ photos: URL?) async throws {
+        func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: home + "/" + path) }
+        while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        await scan(model)
+        for item in model.suggestions.indices { model.suggestions[item].isOn = false }
+        model.reviewOrganize("Downloads")
+        let id = "organizar-Downloads", bill = home + "/Downloads/Nota fiscal.pdf"
+        guard let index = model.suggestions.firstIndex(where: { $0.id == id }) else { return check("sugestão de Downloads", false) }
+        model.suggestions[index].pick(home + "/Downloads/aula.mp4", false)
+        if let school = Destination(place: "Documentos", folder: "Escola") { model.send(id, [bill], to: school) }
+        check("destino trocado só na sugestão", model.suggestions.first { $0.id == id }?.changes.first { $0.source == bill }?.folder == home + "/Documents/Escola" && !exists("Documents/Escola") && exists("Downloads/Nota fiscal.pdf"))
+        if let photos, let item = model.suggestions.first(where: { $0.id == id }), let change = item.changes.first(where: { $0.source == bill }) {
+            model.screen = .review
+            for dark in [false, true] { await save(ReviewView(opened: id).environment(model), CGSize(width: 1056, height: 860), dark, photos, "escolher\(dark ? "-escuro" : "")") }
+            await save(DestinationPicker(item: item, change: change, start: model.destination(change)) {}.environment(model), CGSize(width: 290, height: 380), false, photos, "destino")
+        }
+        await model.refreshFromFinder()
+        model.prepareApproval()
+        while model.preview == nil { try await Task.sleep(for: .milliseconds(30)) }
+        check("a conferência leva só os marcados", model.preview!.count == 3 && !model.preview!.steps.flatMap(\.allowed).contains { $0.source.hasSuffix("aula.mp4") })
+        model.confirm(model.preview!)
+        while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        check("cada um foi para o destino escolhido, e o desmarcado ficou", exists("Documents/Escola/Nota fiscal.pdf") && exists("Documents/Faculdade/Prova de cálculo.pdf") && exists("Downloads/aula.mp4"))
+        if let record = model.history.first { model.undo(record.id) }
+        while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        check("reverter desfaz também a pasta escolhida", exists("Downloads/Nota fiscal.pdf") && !exists("Documents/Escola"))
     }
 
     /// Aprova uma regra, deixa um arquivo chegar, reverte, pausa e desliga.
@@ -317,14 +381,14 @@ enum DevTools {
         guard data.withUnsafeBytes({ setxattr(path, "com.apple.metadata:_kMDItemUserTags", $0.baseAddress, data.count, 0, 0) }) == 0 else { throw POSIXError(.EIO) }
     }
 
-    private static func save(_ view: some View, _ size: CGSize, _ dark: Bool, _ folder: URL, _ name: String) async {
+    private static func save(_ view: some View, _ size: CGSize, _ dark: Bool, _ folder: URL, _ name: String, wait: Double = 0.12) async {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let host = NSHostingView(rootView: view.foregroundStyle(Theme.text).background(Theme.background))
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        try? await Task.sleep(for: .milliseconds(120))
+        try? await Task.sleep(for: .seconds(wait))
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)
         try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))

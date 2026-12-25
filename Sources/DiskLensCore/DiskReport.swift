@@ -4,6 +4,9 @@ import Foundation
 public struct DiskReport: Sendable {
     public private(set) var places: [Place] = [], heaviest: [HeavyItem] = [], suggestions: [Suggestion] = []
     public private(set) var groups: [String: [OrganizeGroup]] = [:], doubts: [Doubt] = [], profiles: [Profile] = []
+    /// arquivos da pessoa com 100 MB ou mais, dos maiores para os menores; a data é a do último uso conhecido
+    public private(set) var bigFiles: [DiskItem] = []
+    public static let bigFile: Int64 = 100_000_000
     private var leftoverNodes: [Int] = [], tags: [String: [String]]
     public let scan: ScanResult, estimate: VolumeEstimate, home: String
     /// pastas dos lugares principais que têm tag
@@ -11,11 +14,12 @@ public struct DiskReport: Sendable {
 
     /// sistema, itens menores e o que não pôde ser lido
     public var otherBytes: Int64 { max(0, estimate.usedBytes - heaviest.reduce(0) { $0 + $1.bytes }) }
-    public var cleanupBytes: Int64 { suggestions.filter { $0.kind == .trash }.reduce(0) { $0 + $1.bytes } }
+    public var cleanupBytes: Int64 { suggestions.filter { $0.kind == .trash && !$0.isPersonal }.reduce(0) { $0 + $1.bytes } }
 
     /// Pastas refeitas pelas ferramentas de programação. A irmã, quando há, evita confundir com uma pasta da pessoa.
     private static let regenerable: [String: String?] = ["node_modules": nil, "__pycache__": nil, "DerivedData": nil, ".next": nil, ".turbo": nil, ".parcel-cache": nil,
                                                          ".build": "Sources", "target": "src"]
+    static func isRegenerable(_ name: String) -> Bool { regenerable[name] == .some(nil) }
     private static let mainPlaces: [(name: String, folder: String, symbol: String, hue: Hue)] = [
         ("Documentos", "Documents", "folder.fill", .blue), ("Downloads", "Downloads", "arrow.down.to.line", .teal), ("Mesa", "Desktop", "menubar.dock.rectangle", .magenta),
         ("Vídeos", "Movies", "video.fill", .pink), ("Música", "Music", "music.note", .violet), ("Fotos", "Pictures", "photo.fill", .sky),
@@ -26,7 +30,8 @@ public struct DiskReport: Sendable {
     public static func looseFolders(home: String) -> Set<String> { Set(mainPlaces.map { "\(home)/\($0.folder)" }) }
 
     /// `tags`: caminho → tags do Finder. `appName`: identificador de um app → nome que a pessoa conhece.
-    public init(scan: ScanResult, estimate: VolumeEstimate, home: String, tags: [String: [String]] = [:], preferences: TagPreferences = .init(), now: Date = .now, appName: (String) -> String? = { _ in nil }) {
+    /// `lastUse`: quando o arquivo foi aberto ou chegou na pasta; a data de modificação sozinha engana.
+    public init(scan: ScanResult, estimate: VolumeEstimate, home: String, tags: [String: [String]] = [:], preferences: TagPreferences = .init(), now: Date = .now, lastUse: (String) -> Int64? = { _ in nil }, appName: (String) -> String? = { _ in nil }) {
         self.scan = scan; self.estimate = estimate; self.home = home; self.tags = tags
         guard let homeNode = scan.find(home) else { return }
         let leftovers = Self.leftovers(scan, homeNode)
@@ -34,6 +39,8 @@ public struct DiskReport: Sendable {
         makePlaces(homeNode, appName)
         makeGroups(homeNode)
         makeSuggestions(homeNode, leftovers, now)
+        makeOldFiles(now, lastUse)
+        for place in places { suggestions += Suggestion.organize(place.name, groups[place.name] ?? []) }
         suggestions += tagSuggestions(preferences)
         makeHeaviest()
         makeDoubts(homeNode, now)
@@ -201,7 +208,46 @@ public struct DiskReport: Sendable {
             }
         }
         suggestions.sort { $0.bytes > $1.bytes }
-        for place in places { suggestions += Suggestion.organize(place.name, groups[place.name] ?? []) }
+    }
+
+    /// Arquivos grandes e antigos da pessoa. O que está dentro de app, projeto ou biblioteca fica de fora.
+    private mutating func makeOldFiles(_ now: Date, _ lastUse: (String) -> Int64?) {
+        let limit = Int64(now.timeIntervalSince1970) - 180 * 86400, downloads = places.first { $0.name == "Downloads" }?.node
+        var folders: [Int32: Bool] = [:], big: [ChangeRequest] = [], old: [ChangeRequest] = []
+        for file in scan.files where !file.isCloudOnly && !LooseFileSorter.isIgnored(file.name) {
+            let isInDownloads = downloads == Int(file.folder), isBig = file.bytes >= Self.bigFile
+            guard isBig || isInDownloads else { continue }
+            let isPersonal = folders[file.folder] ?? isPersonal(Int(file.folder))
+            folders[file.folder] = isPersonal
+            guard isPersonal else { continue }
+            let path = scan.path(Int(file.folder)) + "/" + file.name, isOld = file.modified < limit
+            // só pergunta a data de uso quando ela pode mudar a resposta ou aparece na tela
+            guard isBig || isOld else { continue }
+            let used = max(file.modified, lastUse(path) ?? 0)
+            if isBig { bigFiles.append(DiskItem(path: path, isFolder: false, bytes: file.bytes, modified: used)) }
+            guard used < limit else { continue }
+            let kind = LooseFileSorter.kind(file.name), change = ChangeRequest(source: path, modified: file.modified, bytes: file.bytes)
+            // instaladores e compactados grandes já têm a própria sugestão
+            if isInDownloads { if kind != .installer, !(kind == .archive && file.bytes >= 200_000_000) { old.append(change) } } else { big.append(change) }
+        }
+        bigFiles.sort { $0.bytes > $1.bytes }
+        for (id, title, reason, list) in [(Suggestion.bigID, "Arquivos grandes sem uso", "100 MB ou mais, sem abrir nem mudar há mais de 6 meses", big),
+                                          (Suggestion.oldID, "Arquivos antigos em Downloads", "Sem abrir nem mudar há mais de 6 meses", old)] where !list.isEmpty {
+            suggestions.append(Suggestion(id: id, kind: .trash, title: title, reason: reason, changes: list.sorted { $0.bytes > $1.bytes }))
+        }
+    }
+
+    /// Pasta da pessoa em um lugar principal, sem app, projeto, biblioteca ou pasta escondida no caminho.
+    private func isPersonal(_ folder: Int) -> Bool {
+        let roots = Set(places.compactMap(\.node))
+        var current = folder
+        while !roots.contains(current) {
+            guard current > 0 else { return false }
+            let name = scan.nodes[current].name
+            if name.hasPrefix(".") || Self.isRegenerable(name) || !FolderKnowledge.facts(name: name, isProject: scan.child(current, ".git") != nil, symbol: "").movable { return false }
+            current = Int(scan.nodes[current].parent)
+        }
+        return true
     }
 
     // MARK: organizar, maiores, dúvidas e perfil

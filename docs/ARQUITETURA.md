@@ -30,10 +30,19 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - Arquivos que estão só no iCloud não podem ser baixados por causa da análise.
 - Não seguir links simbólicos nem entrar em outros volumes sem pedido.
 
+## Busca, arquivos grandes e antigos
+
+- A busca acha pastas no mapa que já está na memória e arquivos pelo Spotlight, só pelo nome e só nos lugares da pessoa. O texto digitado é escapado: nunca vira comando da busca.
+- O scan guarda um a um os arquivos soltos nos lugares principais e os de 100 MB ou mais.
+- "Sem uso" é não ter mudado, não ter sido aberto e não ter chegado na pasta há mais de 6 meses. A data de modificação sozinha engana: um arquivo baixado hoje pode trazer uma data antiga.
+- Ficam de fora os arquivos dentro de apps, projetos, bibliotecas e os que estão só na nuvem.
+- São arquivos da pessoa, então não entram na conta do espaço que dá para limpar.
+
 ## Mudanças no disco
 
 - `SafetyGuard` confere cada item logo antes de mexer: dentro da pasta pessoal, sem atalho no caminho, sem ter mudado desde a análise, fora de pastas de apps e do sistema. Da Biblioteca, só saem caches de apps fechados que não são da Apple.
 - Mover usa `renamex_np` com `RENAME_EXCL`: nunca sobrescreve. Se o nome já existe, vira "nota 2.pdf".
+- A pessoa pode aprovar só parte de uma sugestão. Item que aparece depois na lista nunca entra marcado.
 - O registro é gravado antes da mudança, em SQLite. Se o app parar no meio, ao abrir ele olha o disco e acerta o registro.
 - Tag é somada às que o item já tem, no atributo `_kMDItemUserTags`, que o Finder e o Spotlight leem. Reverter tira só a que o app colocou, mesmo se o app ou a pessoa já mudou o arquivo de pasta: o sistema informa onde está o mesmo arquivo.
 - Ao voltar para a janela ou trocar de tela, e a cada 5 segundos em Tags e Revisar, o app relê as tags e tira das sugestões o que não está mais no lugar. Não refaz a análise do disco.

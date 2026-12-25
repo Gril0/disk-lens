@@ -66,6 +66,55 @@ private func group(_ name: String, _ count: Int, to place: String?, _ targets: [
     }
 }
 
+@Suite struct EscolherItens {
+    private var item: Suggestion {
+        Suggestion(id: "organizar-Downloads", kind: .move, title: "Arrumar", reason: "", changes: ["a", "b", "c"].map { ChangeRequest(source: "/ana/Downloads/\($0).pdf", modified: 7, folder: "/ana/Documents/PDFs", bytes: 10) })
+    }
+    private func names(_ item: Suggestion) -> [String] { item.selected.map { String($0.source.dropFirst(15).prefix(1)) } }
+
+    @Test func marcarUmDeixaOsOutrosDeFora() {
+        var item = item
+        #expect(names(item).isEmpty)
+        item.pick("/ana/Downloads/b.pdf", true)
+        #expect(item.isOn && names(item) == ["b"])
+        item.pick("/ana/Downloads/b.pdf", false)
+        #expect(!item.isOn && names(item).isEmpty)
+        item.isOn = true
+        #expect(names(item) == ["a", "b", "c"]) // a caixa da sugestão marca todos
+        item.pick("/ana/Downloads/a.pdf", false); item.pick("/outro", true)
+        #expect(item.isOn && names(item) == ["b", "c"])
+        item.isOn = false; item.isOn = true
+        #expect(names(item).count == 3)
+    }
+
+    @Test func itemNovoNuncaEntraMarcado() {
+        var item = item
+        item.pickOnly(["/ana/Downloads/a.pdf", "/ana/Downloads/que saiu.pdf"])
+        #expect(names(item) == ["a"])
+        #expect(item.without(["/ana/Downloads/b.pdf"]).map(names) == ["a"])
+        #expect(item.without(["/ana/Downloads/a.pdf"])?.isOn == false) // sobrou só o que não estava marcado
+    }
+
+    @Test func trocaODestinoSoDosEscolhidos() {
+        var item = item
+        item.send(["/ana/Downloads/a.pdf"], to: "/ana/Documents/Escola")
+        #expect(item.changes.map(\.folder) == ["/ana/Documents/Escola", "/ana/Documents/PDFs", "/ana/Documents/PDFs"] && item.changes[0].modified == 7 && item.changes[0].bytes == 10)
+        var fresh = self.item
+        fresh.keepDestinations(of: item)
+        #expect(fresh.changes == item.changes && item.without(["/ana/Downloads/b.pdf"])?.changes[0].folder == "/ana/Documents/Escola")
+        var trash = Suggestion(id: "x", kind: .trash, title: "", reason: "", changes: [ChangeRequest(source: "/ana/x")])
+        trash.send(["/ana/x"], to: "/ana/Documents/Escola")
+        #expect(trash.changes[0].folder == nil)
+    }
+
+    @Test func destinoSoEmLugarPrincipalENomeValido() {
+        #expect(Destination(place: "Documentos", folder: " Escola ")?.path(in: "/ana") == "/ana/Documents/Escola")
+        #expect(Destination(path: "/ana/Desktop/Fotos", home: "/ana")?.text == "Mesa › Fotos")
+        for name in ["", ".oculta", "a/b", "a:b", "GitHub", "Steam", "x\ny", String(repeating: "a", count: 61)] { #expect(Destination(place: "Documentos", folder: name) == nil, "\(name)") }
+        #expect(Destination(place: "Apps", folder: "x") == nil && Destination(path: "/ana/Library/x", home: "/ana") == nil && Destination(path: "/ana/Documents/a/b", home: "/ana") == nil)
+    }
+}
+
 @Test func tamanhoEmPortugues() {
     #expect(ByteText.gigabytes(84_600_000_000) == "84,6 GB")
     #expect(ByteText.count(1_122_000) == "1.122.000")

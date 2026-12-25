@@ -27,6 +27,8 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 - Para cada grupo, a pessoa escolhe Mover, Deixar ou Lixeira, e vê antes como vai ficar.
 - Pasta criada por app (GitHub, Steam, jogos) recebe tag, mas não é movida nem renomeada.
 - As mesmas mudanças podem ser feitas à mão, sem IA.
+- Em Revisar, cada sugestão abre para a pessoa escolher item por item e trocar a pasta de destino. O destino é sempre uma pasta dentro de um lugar principal, nunca a de um app ou projeto.
+- Explorar tem busca por nome e ordenação por tamanho, nome, quantidade de arquivos ou mudança mais recente.
 
 ### Repetir sozinho
 

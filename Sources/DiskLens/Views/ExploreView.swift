@@ -7,19 +7,26 @@ struct ExploreView: View {
     /// pastas abertas dentro do lugar, da mais externa para a mais interna
     @State private var trail: [Folder] = []
     @State private var selected: String?
+    @State var search = ""
+    /// fica guardada entre uma abertura e outra
+    @AppStorage("ordemDoExplorar") private var order = FolderOrder.size
 
     private var place: Place { report.places.first { $0.name == model.place } ?? report.places[0] }
-    private var folders: [Folder] { trail.last?.node.map { report.folders(in: $0) } ?? place.folders }
+    private var folders: [Folder] { order.sort(trail.last?.node.map { report.folders(in: $0) } ?? place.folders) }
+    private var query: String { search.trimmingCharacters(in: .whitespaces) }
     private var folder: Folder? { folders.first { $0.id == selected } ?? folders.first }
 
     var body: some View {
         @Bindable var model = model
         Page(title: "Explorar", subtitle: "O que há em cada lugar, quem criou e o que dá para fazer") {
+            SearchField(text: $search)
             Segments(options: [(false, "Ver"), (true, "Organizar")], selection: $model.isOrganizing, height: 36)
         } content: {
             HStack(spacing: 10) { ForEach(report.places) { placeButton($0) } }
             HStack(alignment: .top, spacing: 20) {
-                if model.isOrganizing {
+                if !query.isEmpty {
+                    SearchResults(text: query, report: report, open: open)
+                } else if model.isOrganizing {
                     OrganizeList(place: place.name)
                     OrganizeResult(place: place.name).frame(width: 326)
                 } else {
@@ -29,12 +36,23 @@ struct ExploreView: View {
             }
             .frame(maxHeight: .infinity)
         }
-        .onChange(of: model.place) { trail = []; selected = nil }
+        // a busca leva direto a uma pasta de outro lugar: aí o caminho já está certo
+        .onChange(of: model.place) { if let first = trail.first, place.folders.contains(where: { $0.id == first.id }) { return }; trail = []; selected = nil }
+    }
+
+    /// Abre o lugar da pasta achada, com ela escolhida na lista.
+    private func open(_ path: String) {
+        guard let found = report.trail(to: path), let last = found.folders.last else { return }
+        search = ""
+        model.isOrganizing = false
+        trail = Array(found.folders.dropLast())
+        selected = last.id
+        model.place = found.place
     }
 
     private func placeButton(_ item: Place) -> some View {
         let on = item.name == place.name
-        return Button { model.place = item.name; trail = []; selected = nil } label: {
+        return Button { search = ""; trail = []; selected = nil; model.place = item.name } label: {
             VStack(alignment: .leading, spacing: 9) {
                 Tile(symbol: item.symbol, hue: item.hue)
                 VStack(alignment: .leading, spacing: 0) {
@@ -62,9 +80,14 @@ struct ExploreView: View {
             if folders.isEmpty {
                 Text(trail.isEmpty ? "Nada aqui." : "Só há arquivos nesta pasta, sem subpastas.").detail(14).padding(.vertical, 24)
             } else {
+                HStack(spacing: 6) {
+                    Text(ByteText.count(folders.count, "pasta", "pastas")).detail()
+                    Spacer()
+                    Picker("Ordenar por", selection: $order) { ForEach(FolderOrder.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.menu).fixedSize()
+                }
                 SplitBar(parts: folders.prefix(12).map { (Double($0.bytes), $0.hue.color) })
                 LazyVStack(spacing: 0) { ForEach(folders.prefix(80)) { row($0) } }
-                if folders.count > 80 { Text("Mais \(folders.count - 80) pastas menores").detail() }
+                if folders.count > 80 { Text("Mais \(folders.count - 80) pastas. Use a busca para achar uma delas").detail() }
             }
         }
     }
