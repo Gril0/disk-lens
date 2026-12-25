@@ -327,7 +327,7 @@ enum DevTools {
                 try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/Downloads/app.dmg"))
                 let secrets = MemoryStore(), network = FakeNetwork()
                 secrets.save(Data(#"{"hostID":"h","clientID":"c","email":"ana@exemplo.com","accessToken":"a","refreshToken":"r","expires":4000000000,"scopes":["chatgpt.tokens.use.direct"]}"#.utf8))
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: secrets, network: network)
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: secrets, network: network, defaults: UserDefaults(suiteName: "disk-lens-dev-conversa")!, ignoring: allBut(home))
                 await model.chat.load()
                 check("a conta de teste está conectada", model.chat.status.canUsePlan && model.chat.model?.name == "Modelo de teste")
                 await scan(model)
@@ -353,11 +353,32 @@ enum DevTools {
                 while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
                 check("aprovada, a fatura foi para a pasta nova", manager.fileExists(atPath: home + "/Documents/Contas de casa/fatura de luz.pdf"))
                 check("o histórico diz que veio da IA", model.history.first?.author == .assistant)
+                // sugestões automáticas: só com a chave ligada, e nunca marcadas
+                try Data(repeating: 1, count: 50_000).write(to: URL(fileURLWithPath: home + "/Downloads/boleto do aluguel.pdf"))
+                try Data(repeating: 1, count: 50_000).write(to: URL(fileURLWithPath: home + "/Movies/segredo.mp4"))
+                await scan(model)
+                try await Task.sleep(for: .milliseconds(200))
+                check("desligada, a análise não chama a IA", network.sent.count == 1 && model.aloneStatus.isEmpty)
+                network.pieces = ["```disklens\n[{\"tipo\":\"mover\",\"titulo\":\"Guardar o aluguel\",\"motivo\":\"Conta de casa\",\"itens\":[\"a1\"],\"lugar\":\"Documentos\",\"pasta\":\"Casa\"},{\"tipo\":\"lixeira\",\"titulo\":\"Repetida\",\"motivo\":\"\",\"itens\":[\"s1\"]}]\n```"]
+                model.hiddenPlaces = ["Vídeos"]
+                model.suggestsAlone = true
+                while model.aloneStatus.isEmpty || model.aloneStatus.hasPrefix("Pedindo") { try await Task.sleep(for: .milliseconds(30)) }
+                let ideas = model.suggestions.filter { $0.id.hasPrefix("ia-auto-") }
+                check("ligada, traz só o que é novo, sem marcar", network.sent.count == 2 && ideas.map(\.title) == ["Guardar o aluguel"] && model.chosen.isEmpty)
+                check("lugar escondido não vai para a IA", network.sent[1].contains("boleto do aluguel") && !network.sent[1].contains("segredo"))
+                await scan(model)
+                try await Task.sleep(for: .milliseconds(200))
+                check("nova análise no mesmo dia não chama a IA de novo, e a proposta continua", network.sent.count == 2 && model.suggestions.contains { $0.title == "Guardar o aluguel" })
+                if let photos { model.screen = .connections; for dark in [false, true] { await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, photos, "conexoes\(dark ? "-escuro" : "")") } }
+                if let id = ideas.first?.id { model.dismiss(id) }
+                check("dispensada, a proposta sai", !model.suggestions.contains { $0.title == "Guardar o aluguel" })
+                model.suggestsAlone = false; model.hiddenPlaces = []
                 model.sharesNames = false; model.sharesSizes = false
                 model.ask("De novo")
-                check("com tudo desligado, nada é enviado", network.sent.count == 1 && model.briefing == nil)
+                check("com tudo desligado, nada é enviado", network.sent.count == 2 && model.briefing == nil)
                 model.sharesNames = true; model.sharesSizes = true
             } catch { check("erro: \(error)", false) }
+            UserDefaults(suiteName: "disk-lens-dev-conversa")?.removePersistentDomain(forName: "disk-lens-dev-conversa")
             try? manager.removeItem(atPath: base)
             exit(0)
         }

@@ -5,6 +5,7 @@ import SwiftUI
 struct SuggestionRow: View {
     @Binding var item: Suggestion
     @State var isOpen = false
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,6 +24,10 @@ struct SuggestionRow: View {
                 }
                 .toggleStyle(CheckRow())
                 if item.kind == .tag { RenameTagButton(suggestion: item) }
+                if item.isExtra {
+                    Button { model.dismiss(item.id) } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.secondary).frame(width: 28, height: 44).contentShape(.rect) }
+                        .buttonStyle(.plain).help("Dispensar esta proposta").accessibilityLabel("Dispensar \(item.title)")
+                }
                 Button { withAnimation(.easeOut(duration: 0.15)) { isOpen.toggle() } } label: {
                     Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.secondary).rotationEffect(.degrees(isOpen ? 180 : 0)).frame(width: 34, height: 44).contentShape(.rect)
                 }

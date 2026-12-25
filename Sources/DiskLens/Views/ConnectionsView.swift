@@ -33,6 +33,7 @@ struct ConnectionsView: View {
 }
 
 struct DataSharingCard: View {
+    private static let places = ["Documentos", "Downloads", "Mesa", "Vídeos", "Música", "Fotos", "Nuvem", "Apps"]
     @Environment(AppModel.self) private var model
     @State private var isShowing = false
 
@@ -42,8 +43,21 @@ struct DataSharingCard: View {
             VStack(alignment: .leading, spacing: 3) { Text("O que a IA vê").title(); Text("Só o que estiver ligado sai do Mac.").detail() }
             option("Nomes de pastas e arquivos", $model.sharesNames)
             option("Tamanhos, tipos e datas", $model.sharesSizes)
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Lugares").font(.system(size: 14, weight: .semibold))
+                    Text(model.hiddenPlaces.isEmpty ? "Todos" : "Sem \(model.hiddenPlaces.sorted().formatted(.list(type: .and).locale(Locale(identifier: "pt_BR"))))").detail().fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Menu("Escolher") {
+                    ForEach(Self.places, id: \.self) { place in
+                        Toggle(place, isOn: Binding { !model.hiddenPlaces.contains(place) } set: { if $0 { model.hiddenPlaces.remove(place) } else { model.hiddenPlaces.insert(place) } })
+                    }
+                }
+                .fixedSize()
+            }
             Toggle(isOn: .constant(false)) {
-                VStack(alignment: .leading, spacing: 1) { Text("Conteúdo dos arquivos").font(.system(size: 14, weight: .semibold)); Text("Em construção: nunca é enviado").detail() }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) { Text("Conteúdo dos arquivos").font(.system(size: 14, weight: .semibold)); Text("Nunca é enviado").detail() }.frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch).disabled(true)
             Button("Ver o que é enviado") { isShowing = true }.buttonStyle(Pill(kind: .plain, wide: true)).disabled(model.briefing == nil)

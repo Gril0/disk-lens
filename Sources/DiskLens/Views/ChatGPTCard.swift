@@ -69,6 +69,14 @@ struct ChatGPTCard: View {
                 Button(chat.activity == .working ? "Aguarde…" : "Testar conexão") { chat.test() }.buttonStyle(Pill(kind: .soft(Theme.blueSoft, Theme.link))).fixedSize().disabled(chat.activity != .idle)
                     .help("Envia uma frase curta. Nada do seu disco é enviado.")
             }
+            Toggle(isOn: Binding { model.suggestsAlone } set: { model.suggestsAlone = $0 }) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Sugerir depois da análise").font(.system(size: 14, weight: .semibold))
+                    Text(model.suggestsAlone && !model.aloneStatus.isEmpty ? model.aloneStatus : "No máximo uma vez por dia. Envia o resumo de \"O que a IA vê\" sem você perguntar e gasta do seu plano.").detail().fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
         }
     }
 }

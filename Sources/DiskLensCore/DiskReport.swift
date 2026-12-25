@@ -60,6 +60,12 @@ public struct DiskReport: Sendable {
         return names.values.sorted { ($1.1, $0.0) < ($0.1, $1.0) }.map { (name: $0.0, count: $0.1) }
     }
 
+    /// As pastas de verdade por trás de um lugar.
+    public func roots(_ place: Place) -> [String] {
+        if let node = place.node { return [scan.path(node)] }
+        return place.name == "Nuvem" ? ["\(home)/Library/Mobile Documents", "\(home)/Library/CloudStorage"] : ["/Applications", "\(home)/Applications", "\(home)/Library/Application Support", "\(home)/Library/Containers", "\(home)/Library/Group Containers", "\(home)/Library/Caches"]
+    }
+
     public func tags(of path: String) -> [String] { tags[path] ?? [] }
 
     public func tagSuggestions(_ preferences: TagPreferences) -> [Suggestion] {

@@ -65,6 +65,9 @@ extension Suggestion {
         return item
     }
 
+    /// Só os itens que passam no filtro; nil quando não sobra nenhum.
+    func keeping(_ isIncluded: (String) -> Bool) -> Suggestion? { without(Set(paths.filter { !isIncluded($0) })) }
+
     /// A mesma sugestão com os nomes escolhidos pela pessoa: uma para cada nome diferente.
     public func renamingTags(_ names: [String: String]) -> [Suggestion] {
         var order: [String] = [], groups: [String: [ChangeRequest]] = [:]

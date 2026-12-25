@@ -50,6 +50,27 @@ private func block(_ json: String) -> String { "Achei isto.\n```disklens\n\(json
         }
     }
 
+    @Test func lugarEscondidoNaoApareceNemRecebe() throws {
+        try withTree { folder in
+            try write(folder, "ana/Downloads/secreto.pdf"); try write(folder, "ana/Downloads/instalador.dmg"); try write(folder, "ana/Movies/ferias.mp4")
+            let scan = DiskScanner(root: folder.path, looseFolders: DiskReport.looseFolders(home: "/ana")).run()
+            let report = DiskReport(scan: scan, estimate: .init(totalBytes: 9, freeBytes: 1, items: 1), home: "/ana")
+            let briefing = DiskBriefing(report, Sharing(names: true, sizes: true, hiddenPlaces: ["Downloads"]))
+            #expect(!briefing.text.contains("secreto") && !briefing.text.contains("Downloads") && !briefing.text.contains("nstalador") && briefing.text.contains("ferias.mp4"))
+            let reply = briefing.read(#"```disklens\n[{"tipo":"mover","itens":["a1"],"lugar":"Downloads","pasta":"x"},{"tipo":"mover","itens":["a1"],"lugar":"Vídeos","pasta":"Viagens"}]\n```"#.replacingOccurrences(of: "\\n", with: "\n"))
+            #expect(reply.proposals.map(\.destination) == ["Vídeos › Viagens"])
+        }
+    }
+
+    @Test func propostaNaoRepeteOQueJaEstaEmRevisar() {
+        let changes = ["a", "b"].map { ChangeRequest(source: "/ana/Downloads/\($0).pdf", folder: "/ana/Documents/PDFs") }
+        let proposal = DiskBriefing.Proposal(id: "1", kind: .move, title: "Guardar", reason: "", changes: changes, destination: nil)
+        #expect(proposal.without([Suggestion(id: "x", kind: .move, title: "", reason: "", changes: [changes[0]])])?.changes == [changes[1]])
+        #expect(proposal.without([Suggestion(id: "x", kind: .move, title: "", reason: "", changes: changes)]) == nil)
+        #expect(proposal.without([Suggestion(id: "x", kind: .trash, title: "", reason: "", changes: changes)]) == proposal)
+        #expect(proposal.suggestion().isOn && !proposal.suggestion(.automatic).isOn && !proposal.suggestion(.claude).isOn && proposal.suggestion(.automatic).isExtra)
+    }
+
     @Test func tamanhosDesligadosNaoSaem() throws {
         try briefing(["ana/Downloads/nota.pdf"], sizes: false) { briefing, _ in
             #expect(!briefing.text.contains(" MB") && !briefing.text.contains(" KB") && !briefing.text.contains("hoje") && briefing.text.contains("nota.pdf"))
@@ -74,7 +95,7 @@ private func block(_ json: String) -> String { "Achei isto.\n```disklens\n\(json
             #expect(reply.text == "Achei isto.")
             let proposal = try #require(reply.proposals.first)
             #expect(proposal.changes.map(\.source) == ["/ana/Downloads/nota.pdf"] && proposal.changes[0].folder == "/ana/Documents/Recibos" && proposal.changes[0].modified != nil)
-            #expect(proposal.destination == "Documentos › Recibos" && proposal.suggestion.id.hasPrefix("ia-"))
+            #expect(proposal.destination == "Documentos › Recibos" && proposal.suggestion().id.hasPrefix("ia-"))
         }
     }
 

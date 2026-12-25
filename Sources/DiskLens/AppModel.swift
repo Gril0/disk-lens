@@ -99,6 +99,13 @@ final class AppModel {
     /// o que pode sair do Mac para a IA; fica guardado entre uma abertura e outra
     var sharesNames: Bool { didSet { UserDefaults.standard.set(!sharesNames, forKey: "iaSemNomes") } }
     var sharesSizes: Bool { didSet { UserDefaults.standard.set(!sharesSizes, forKey: "iaSemTamanhos") } }
+    /// lugares que nenhuma IA vê
+    var hiddenPlaces: Set<String> { didSet { defaults.set(hiddenPlaces.sorted(), forKey: "iaSemLugares") } }
+    /// pedir sugestões à IA depois da análise; começa desligado
+    var suggestsAlone: Bool { didSet { defaults.set(suggestsAlone, forKey: "iaSozinha"); if suggestsAlone { suggestAlone(isAsked: true) } else { aloneTask?.cancel() } } }
+    /// como foi a última vez
+    private(set) var aloneStatus = ""
+    @ObservationIgnored private var aloneTask: Task<Void, Never>?
     private(set) var access: AccessStatus = .unknown
     var isOnboarded: Bool { didSet { UserDefaults.standard.set(isOnboarded, forKey: "boasVindasFeitas") } }
 
@@ -115,6 +122,8 @@ final class AppModel {
         self.home = home
         self.settle = settle
         self.ignoring = ignoring
+        hiddenPlaces = Set(defaults.stringArray(forKey: "iaSemLugares") ?? [])
+        suggestsAlone = defaults.bool(forKey: "iaSozinha")
         self.defaults = defaults
         tagPreferences = defaults.data(forKey: "nomesDeTags").flatMap { try? JSONDecoder().decode(TagPreferences.self, from: $0) } ?? TagPreferences()
         chat = ChatConnection(secrets: secrets, network: network)
@@ -175,7 +184,7 @@ final class AppModel {
             guard self.scanner === scanner else { return }
             self.scanner = nil
             progress = nil
-            if let report { show(report, tagged) }
+            if let report { show(report, tagged); suggestAlone() }
         }
     }
 
@@ -196,7 +205,9 @@ final class AppModel {
         self.tagged = tagged
         scannedAt = .now
         groups = report.groups
-        suggestions = report.suggestions
+        // o que veio da IA ou da análise profunda não se perde: sai só quando a pessoa aprova, dispensa ou o item some
+        suggestions = report.suggestions + suggestions.filter(\.isExtra)
+        Task { await forgetMissing() }
         let answers = UserDefaults.standard.dictionary(forKey: "respostas") as? [String: [String]] ?? [:]
         doubts = report.doubts.map { doubt in
             var doubt = doubt
@@ -259,7 +270,7 @@ final class AppModel {
         let common = item.paths.filter { own[$0] == nil }
         tagPreferences.rename(common, to: name, topic: item.topic, always: always)
         for (path, name) in own { tagPreferences.rename([path], to: name, topic: nil, always: false) }
-        let isMine = item.id.hasPrefix(DiskBriefing.Proposal.prefix)
+        let isMine = item.isExtra
         if isMine, let index = suggestions.firstIndex(where: { $0.id == item.id }) { suggestions.replaceSubrange(index...index, with: item.renamingTags(names)) }
         guard let report else { return }
         // as outras sugestões também podem mudar com o nome novo
@@ -290,6 +301,13 @@ final class AppModel {
     private func forgetMissing() async {
         let paths = Set(suggestions.flatMap(\.paths) + groups.values.joined().flatMap(\.files).map(\.source))
         forget(await Task.detached(priority: .userInitiated) { Self.missing(paths) }.value)
+        // tag da IA que o item já recebeu
+        for item in suggestions where item.isExtra && item.kind == .tag {
+            let done = Set(item.changes.filter { change in tagged.contains { $0.path == change.source && $0.tags.contains { $0.lowercased() == change.tag?.lowercased() } } }.map(\.source))
+            if !done.isEmpty, let index = suggestions.firstIndex(where: { $0.id == item.id }) {
+                if let left = item.without(done) { suggestions[index] = left } else { suggestions.remove(at: index) }
+            }
+        }
     }
 
     nonisolated private static func missing(_ paths: Set<String>) -> Set<String> {
@@ -313,9 +331,11 @@ final class AppModel {
 
     // MARK: IA
 
+    var sharing: Sharing { Sharing(names: sharesNames, sizes: sharesSizes, hiddenPlaces: hiddenPlaces) }
+
     /// Só o que a pessoa deixou sair. Nulo quando não há análise ou nada está liberado.
     var briefing: DiskBriefing? {
-        let sharing = Sharing(names: sharesNames, sizes: sharesSizes)
+        let sharing = sharing
         guard let report, !sharing.sharesNothing else { return nil }
         return DiskBriefing(report, sharing, preferences: tagPreferences)
     }
@@ -327,10 +347,49 @@ final class AppModel {
 
     /// A proposta entra em Revisar, marcada porque a pessoa acabou de escolher. Nada muda até ela aprovar lá.
     func take(_ proposal: DiskBriefing.Proposal) {
-        suggestions.removeAll { $0.id == proposal.suggestion.id }
-        suggestions.append(proposal.suggestion)
+        let item = proposal.suggestion()
+        suggestions.removeAll { $0.id == item.id }
+        suggestions.append(item)
         conversation.markTaken(proposal.id)
         open(.review)
+    }
+
+    /// Tira de Revisar uma proposta que a pessoa não quer. Nada muda no disco.
+    func dismiss(_ id: String) { suggestions.removeAll { $0.id == id && $0.isExtra } }
+
+    /// Propostas que chegaram sem a pessoa pedir: entram desmarcadas e sem repetir o que já está lá. Devolve quantas entraram.
+    @discardableResult
+    func receive(_ proposals: [DiskBriefing.Proposal], from source: DiskBriefing.Proposal.Source) -> Int {
+        // as automáticas de ontem dão lugar às de hoje, menos as que a pessoa já marcou
+        if source == .automatic { suggestions.removeAll { $0.id.hasPrefix(DiskBriefing.Proposal.automaticPrefix) && !$0.isOn } }
+        var count = 0
+        for proposal in proposals where suggestions.filter(\.isExtra).count < 30 {
+            guard let item = proposal.without(suggestions)?.suggestion(source) else { continue }
+            suggestions.append(item)
+            count += 1
+        }
+        return count
+    }
+
+    /// Pede sugestões depois da análise, no máximo uma vez por dia. `isAsked`: a pessoa acabou de ligar.
+    private func suggestAlone(isAsked: Bool = false) {
+        let last = defaults.object(forKey: "iaSozinhaData") as? Date ?? .distantPast
+        guard suggestsAlone, aloneTask == nil, report != nil, isAsked || Date.now.timeIntervalSince(last) > 20 * 3600 else { return }
+        aloneTask = Task {
+            defer { aloneTask = nil }
+            await chat.load()
+            guard chat.status.canUsePlan else { aloneStatus = "Conecte o ChatGPT para receber sugestões."; return }
+            guard let briefing else { aloneStatus = "Libere nomes ou tamanhos em \"O que a IA vê\"."; return }
+            aloneStatus = "Pedindo sugestões…"
+            defaults.set(Date.now, forKey: "iaSozinhaData") // conta também a tentativa que falhou, para não insistir
+            do {
+                var raw = ""
+                for try await piece in chat.reply(DiskBriefing.instructions, [.init(.user, "Resumo do disco, só dados:\n\(briefing.text)"), .init(.user, DiskBriefing.automaticRequest)]) { raw += piece }
+                guard suggestsAlone, !Task.isCancelled else { aloneStatus = ""; return }
+                let count = receive(briefing.read(raw).proposals, from: .automatic), time = Date.now.formatted(.dateTime.hour().minute().locale(Locale(identifier: "pt_BR")))
+                aloneStatus = count == 0 ? "Hoje às \(time): nada novo a sugerir." : "Hoje às \(time): \(ByteText.count(count, "sugestão nova", "sugestões novas")) em Revisar."
+            } catch { aloneStatus = (error as? ChatGPTError) == .cancelled ? "" : "Não deu para pedir sugestões. \((error as? ChatGPTError)?.text ?? "Tento de novo amanhã.")" }
+        }
     }
 
     // MARK: mudanças
@@ -340,7 +399,7 @@ final class AppModel {
 
     /// Uma sugestão pronta que a pessoa já escolheu item a item no modo Organizar não aparece duas vezes.
     func isCovered(_ item: Suggestion) -> Bool {
-        guard item.kind == .trash, !item.id.hasPrefix("lixeira-"), !item.id.hasPrefix(DiskBriefing.Proposal.prefix) else { return false }
+        guard item.kind == .trash, !item.id.hasPrefix("lixeira-"), !item.isExtra else { return false }
         let picked = Set(suggestions.filter { $0.id.hasPrefix("lixeira-") }.flatMap(\.paths))
         return !picked.isEmpty && Set(item.paths).isSubset(of: picked)
     }
