@@ -19,7 +19,7 @@ enum Main {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     // as ferramentas de desenvolvimento nunca abrem o histórico de verdade
-    let model = CommandLine.arguments.contains { $0.hasPrefix("--") } ? AppModel(storePath: NSTemporaryDirectory() + "disk-lens-dev/\(ProcessInfo.processInfo.processIdentifier).sqlite", secrets: DevTools.MemoryStore()) : AppModel()
+    let model = CommandLine.arguments.contains { $0.hasPrefix("--") } ? AppModel(storePath: NSTemporaryDirectory() + "disk-lens-dev/\(ProcessInfo.processInfo.processIdentifier).sqlite", secrets: DevTools.MemoryStore(), socketPath: "/tmp/disk-lens-dev-\(ProcessInfo.processInfo.processIdentifier).sock", tokens: DevTools.MemoryStore(), port: 0) : AppModel()
     #else
     let model = AppModel()
     #endif
@@ -31,7 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DevTools.run(model) { return }
         #endif
         menuBar = MenuBarController(model: model) { [weak self] in self?.showWindow() }
+        Notices.shared.start()
+        Notices.shared.openHistory = { [weak self] in self?.model.open(.history); self?.showWindow() }
         model.startRules()
+        model.bridge.start(model)
         // Ao ligar o Mac, fica só o ícone lá em cima. Aberto pela pessoa, mostra a janela.
         if !LoginItem.launchedAtLogin || !model.isOnboarded { showWindow() }
     }

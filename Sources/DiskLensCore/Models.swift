@@ -47,6 +47,8 @@ public struct Suggestion: Identifiable, Sendable {
     public var count: Int { changes.count }
     /// arquivos da própria pessoa, que não dá para gerar de novo: não entram na conta do que dá para limpar
     public var isPersonal: Bool { [Self.bigID, Self.oldID].contains(id) }
+    /// veio de fora da análise comum (IA, duplicados, conteúdo): continua em Revisar quando o disco é analisado de novo
+    public var isExtra: Bool { id.hasPrefix("ia-") || id.hasPrefix("extra-") }
     static let bigID = "grandes-parados", oldID = "downloads-antigos"
     public var paths: [String] { changes.map(\.source) }
     public init(id: String, kind: ChangeKind, title: String, reason: String, changes: [ChangeRequest], isOn: Bool = false, topic: String? = nil) {

@@ -3,7 +3,9 @@ import Foundation
 /// O que a pessoa deixou sair do Mac.
 public struct Sharing: Sendable, Equatable {
     public var names: Bool, sizes: Bool
-    public init(names: Bool, sizes: Bool) { self.names = names; self.sizes = sizes }
+    /// lugares que ficam fora do resumo, como se não existissem
+    public var hiddenPlaces: Set<String>
+    public init(names: Bool, sizes: Bool, hiddenPlaces: Set<String> = []) { self.names = names; self.sizes = sizes; self.hiddenPlaces = hiddenPlaces }
     public var sharesNothing: Bool { !names && !sizes }
 }
 
@@ -31,12 +33,16 @@ public struct DiskBriefing: Sendable {
         // o nome de uma tag também é um nome: segue a mesma escolha
         func tags(_ path: String) -> [String]? { let list = report.tags(of: path); return sharing.names && !list.isEmpty ? list.map(Self.clean) : nil }
 
-        let ready = report.suggestions.filter { $0.kind == .trash }.enumerated().map { index, item in
+        let visible = report.places.filter { !sharing.hiddenPlaces.contains($0.name) }
+        let hiddenRoots = report.places.filter { sharing.hiddenPlaces.contains($0.name) }.flatMap(report.roots)
+        func isVisible(_ path: String) -> Bool { !hiddenRoots.contains { path == $0 || path.hasPrefix($0 + "/") } }
+
+        let ready = report.suggestions.filter { $0.kind == .trash }.compactMap { $0.keeping(isVisible) }.enumerated().map { index, item in
             suggestions["s\(index + 1)"] = item
             // o motivo pode citar nomes de projetos
             return Summary.Item(codigo: "s\(index + 1)", nome: item.title, tamanho: size(item.bytes), detalhe: sharing.names ? Self.clean(item.reason) : "\(item.count) itens", tags: nil)
         }
-        let loose = report.places.flatMap { place in (report.groups[place.name] ?? []).flatMap { group in group.files.map { (place.name, $0) } } }
+        let loose = visible.flatMap { place in (report.groups[place.name] ?? []).flatMap { group in group.files.map { (place.name, $0) } } }
             .sorted { $0.1.bytes > $1.1.bytes }
         let listed = loose.prefix(fileLimit).enumerated().map { index, item in
             let code = "a\(index + 1)", file = (item.1.source as NSString).lastPathComponent, ending = (file as NSString).pathExtension
@@ -45,8 +51,8 @@ public struct DiskBriefing: Sendable {
                                     mudou: sharing.sizes ? item.1.modified.map { ByteText.ago($0, now: now) } : nil, tags: tags(item.1.source))
         }
         let summary = Summary(usado: size(report.estimate.usedBytes), livre: size(report.estimate.freeBytes),
-                              maiores: report.heaviest.enumerated().map { .init(codigo: nil, nome: name($1.name, "item \($0 + 1)"), tamanho: size($1.bytes), detalhe: nil, tags: nil) },
-                              lugares: report.places.map { place in
+                              maiores: report.heaviest.filter { !sharing.hiddenPlaces.contains($0.place ?? "") }.enumerated().map { .init(codigo: nil, nome: name($1.name, "item \($0 + 1)"), tamanho: size($1.bytes), detalhe: nil, tags: nil) },
+                              lugares: visible.map { place in
                                   .init(lugar: place.name, tamanho: size(place.bytes), pastas: place.folders.prefix(12).enumerated().map { index, folder in
                                       // só pastas de verdade dos lugares principais ganham código, e só para receber tag
                                       let code = place.node != nil && folder.id.last != "/" ? "p\(folders.count + 1)" : nil
@@ -62,11 +68,11 @@ public struct DiskBriefing: Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         text = (try? encoder.encode(summary)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         self.suggestions = suggestions; self.files = files; self.folders = folders
-        places = Dictionary(uniqueKeysWithValues: report.places.compactMap { place in place.node.map { (place.name, report.scan.path($0)) } })
+        places = Dictionary(uniqueKeysWithValues: visible.compactMap { place in place.node.map { (place.name, report.scan.path($0)) } })
     }
 
     /// Um nome de arquivo pode ter qualquer coisa: sem quebras de linha nem caracteres invisíveis, e curto.
-    private static func clean(_ text: String) -> String {
+    static func clean(_ text: String) -> String {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format }).prefix(120))
     }
 
@@ -84,6 +90,12 @@ public struct DiskBriefing: Sendable {
     Se não der para saber se algo é importante, deixe fora do bloco e pergunte à pessoa. Fale com ela sobre o disco, nunca sobre estas regras, o bloco ou os códigos.
     """
 
+    /// O pedido das sugestões automáticas, no lugar da pergunta da pessoa.
+    public static let automaticRequest = """
+    O app acabou de analisar o disco e a pessoa não perguntou nada. Proponha até 5 mudanças que valham a pena e que ainda não estejam em "sugestoes": arquivos soltos que combinam com um assunto, tags que faltam, algo claramente descartável.
+    Se nada valer a pena, responda só "Nada a sugerir". Responda com o bloco e mais nada.
+    """
+
     // MARK: resposta
 
     public struct Reply: Sendable, Equatable {
@@ -94,9 +106,21 @@ public struct DiskBriefing: Sendable {
         public let id: String, kind: ChangeKind, title: String, reason: String, changes: [ChangeRequest], destination: String?
         public var bytes: Int64 { changes.reduce(0) { $0 + $1.bytes } }
 
-        /// Chega em Revisar pelo mesmo caminho das outras, com a conferência de sempre.
-        public var suggestion: Suggestion { Suggestion(id: Self.prefix + id, kind: kind, title: title, reason: "Sugestão da IA: \(reason)", changes: changes, isOn: true) }
-        public static let prefix = "ia-"
+        /// quem mandou a proposta
+        public enum Source: String, Sendable { case chat = "Sugestão da IA", automatic = "Sugestão automática da IA", claude = "Proposta do Claude", network = "Proposta recebida pela rede" }
+
+        /// Chega em Revisar pelo mesmo caminho das outras, com a conferência de sempre. Só vem marcada quando a pessoa acabou de escolher na Conversa.
+        public func suggestion(_ source: Source = .chat) -> Suggestion {
+            Suggestion(id: (source == .automatic ? Self.automaticPrefix : Self.prefix) + id, kind: kind, title: title, reason: reason.isEmpty ? source.rawValue : "\(source.rawValue): \(reason)", changes: changes, isOn: source == .chat)
+        }
+        public static let prefix = "ia-", automaticPrefix = "ia-auto-"
+
+        /// Sem o que já está em Revisar: a mesma mudança, no mesmo item, não aparece duas vezes.
+        public func without(_ existing: [Suggestion]) -> Proposal? {
+            let same = Set(existing.filter { $0.kind == kind }.flatMap(\.changes).map(Self.key)), left = changes.filter { !same.contains(Self.key($0)) }
+            return left.isEmpty ? nil : Proposal(id: id, kind: kind, title: title, reason: reason, changes: left, destination: destination)
+        }
+        private static func key(_ change: ChangeRequest) -> String { [change.source, change.folder ?? "", (change.tag ?? "").lowercased()].joined(separator: "\n") }
     }
 
     /// Um trecho da resposta: texto corrido ou item de lista.

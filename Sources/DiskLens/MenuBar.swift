@@ -49,8 +49,8 @@ struct MenuBarView: View {
             Divider()
             automatic
             VStack(spacing: 4) {
-                row(.review, model.report == nil ? "Revisar sugestões" : "\(model.shownSuggestions) sugestões para revisar")
-                row(.doubts, model.report == nil ? "Itens para explicar" : "\(model.openDoubts) itens para você explicar")
+                row(.review, model.report == nil ? "Revisar sugestões" : ByteText.count(model.shownSuggestions, "sugestão para revisar", "sugestões para revisar"))
+                row(.doubts, model.report == nil ? "Itens para explicar" : ByteText.count(model.openDoubts, "item para você explicar", "itens para você explicar"))
                 row(.history, "Histórico")
             }
             HStack {
@@ -83,6 +83,9 @@ struct MenuBarView: View {
                         Spacer()
                         Text(moved == 0 ? "Nada novo hoje" : ByteText.count(moved, "arquivo hoje", "arquivos hoje")).detail()
                     }
+                }
+                if !model.filesInUse.isEmpty {
+                    Text(model.filesInUse.count == 1 ? "\((model.filesInUse[0] as NSString).lastPathComponent) parece em uso. Movo depois." : "\(model.filesInUse.count) arquivos parecem em uso. Movo depois.").detail().lineLimit(2)
                 }
                 if let problem = model.ruleProblem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.orangeText).fixedSize(horizontal: false, vertical: true) }
             }

@@ -1,0 +1,12 @@
+{
+  "name": "disk-lens",
+  "description": "Plugin do Disk Lens, o app que analisa, limpa e organiza o disco do Mac.",
+  "owner": { "name": "Gril0" },
+  "plugins": [
+    {
+      "name": "disk-lens",
+      "source": "./plugin",
+      "description": "Converse com o Claude sobre o seu disco e receba propostas para aprovar no Disk Lens."
+    }
+  ]
+}

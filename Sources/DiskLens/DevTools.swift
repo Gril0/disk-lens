@@ -9,6 +9,7 @@ import SwiftUI
 ///   `--teste-janela` confere se o Dock acompanha a janela
 ///   `--teste-mudancas` move e manda para a Lixeira de verdade arquivos criados ali mesmo, em uma pasta temporária, e reverte
 ///   `--teste-conversa [PASTA]` conversa com uma OpenAI de mentira e aprova a proposta
+///   `--teste-ponte [PASTA]` fala com o app pela ponte MCP e pela rede, como o Claude e o ai-center fariam, em uma pasta pessoal de mentira
 ///   `--teste-fluxo [PASTA]` analisa, organiza, aprova e reverte em uma pasta pessoal de mentira, pelos mesmos comandos dos botões
 @MainActor
 enum DevTools {
@@ -37,6 +38,7 @@ enum DevTools {
         if arguments.contains("--teste-janela") { testWindow(model); return true }
         if arguments.contains("--teste-mudancas") { testChanges(); return true }
         if let index = arguments.firstIndex(of: "--teste-conversa") { testTalk(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
+        if arguments.contains("--teste-ponte") { testBridge(); return true }
         if let index = arguments.firstIndex(of: "--teste-fluxo") { testFlow(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
         if let index = arguments.firstIndex(of: "--icone"), arguments.count > index + 1 { drawIcon(URL(fileURLWithPath: arguments[index + 1])); return true }
         guard let index = arguments.firstIndex(of: "--fotos"), arguments.count > index + 1 else { return false }
@@ -138,7 +140,7 @@ enum DevTools {
             do {
                 for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1, ignoring: allBut(home))
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!, settle: 1, ignoring: allBut(home), socketPath: "/tmp/disk-lens-fluxo.sock", tokens: MemoryStore(), port: 0)
                 await scan(model)
                 check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
                 check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
@@ -211,6 +213,7 @@ enum DevTools {
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
                 try await testOld(model, home)
+                try await testDeep(model, home, photos)
                 try await testSearch(model, home, photos)
                 try await testChoices(model, home, photos)
                 try await testRule(model, home, photos)
@@ -231,6 +234,47 @@ enum DevTools {
         check("arquivo com data antiga que acabou de chegar não é \"sem uso\"", !model.suggestions.filter(\.isPersonal).flatMap(\.paths).contains(file) && model.groups["Downloads"]?.flatMap(\.files).contains { $0.source == file } == true)
         try FileManager.default.removeItem(atPath: file)
         await scan(model)
+    }
+
+    /// Acha uma cópia, respeita as pastas escolhidas e nunca deixa saírem as duas.
+    private static func testDeep(_ model: AppModel, _ home: String, _ photos: URL?) async throws {
+        let manager = FileManager.default, keep = home + "/Documents/Escola/lista.pdf", copy = home + "/Downloads/lista (1).pdf", secret = home + "/Movies/lista.pdf", note = home + "/Documents/Escola/anotacoes.txt"
+        try manager.createDirectory(atPath: home + "/Documents/Escola", withIntermediateDirectories: true)
+        for path in [keep, copy, secret] { try Data(repeating: 9, count: 60_000).write(to: URL(fileURLWithPath: path)) }
+        try Data("O professor da disciplina marcou a prova.".utf8).write(to: URL(fileURLWithPath: note))
+        await scan(model)
+        if let photos, let report = model.report {
+            var options = DeepAnalyzer.Options(); options.folders = [home + "/Documents/Escola"]
+            for dark in [false, true] { await save(DeepView(report: report, options: options).environment(model), CGSize(width: 600, height: 660), dark, photos, "profunda\(dark ? "-escuro" : "")") }
+        }
+        var options = DeepAnalyzer.Options()
+        options.folders = [home + "/Documents/Escola"]; options.loose = [home + "/Downloads"]; options.readsText = true
+        model.startDeep(options)
+        while model.deepProgress != nil { try await Task.sleep(for: .milliseconds(30)) }
+        try await Task.sleep(for: .milliseconds(100))
+        let item = model.suggestions.first { $0.id == "extra-copias" }
+        check("achou a cópia só nas pastas escolhidas, sem marcar", item?.changes.first { $0.source == copy }?.twin?.path == keep && item?.paths.contains(secret) == false && item?.isOn == false)
+        check("sugeriu a tag pelo texto, com o nome que a pessoa prefere", model.suggestions.contains { $0.id.hasPrefix("extra-conteudo-") && $0.paths == [note] && $0.changes[0].tag == model.tagPreferences.name(for: "Faculdade") })
+        await scan(model)
+        check("nova análise não perde o que a profunda achou", model.suggestions.contains { $0.id == "extra-copias" })
+        for index in model.suggestions.indices { model.suggestions[index].pickOnly(model.suggestions[index].id == "extra-copias" ? [copy] : []) }
+        if let photos {
+            model.screen = .analysis
+            await save(Shell().environment(model), CGSize(width: 1280, height: 1100), false, photos, "profunda-resultado")
+            await save(ReviewView(opened: "extra-copias").environment(model), CGSize(width: 1056, height: 860), false, photos, "profunda-revisar")
+        }
+        // a pessoa marca também a que ficaria
+        model.suggestions.append(Suggestion(id: "teste-dupla", kind: .trash, title: "A outra", reason: "", changes: [ChangeRequest(source: keep)], isOn: true))
+        model.prepareApproval()
+        while model.preview == nil { try await Task.sleep(for: .milliseconds(30)) }
+        check("com as duas marcadas, uma sempre fica", model.preview?.steps.flatMap(\.allowed).map(\.source) == [keep] && model.preview?.steps.flatMap(\.blocked).map(\.path) == [copy])
+        model.preview = nil
+        for path in [copy, secret] { try manager.removeItem(atPath: path) }
+        try manager.removeItem(atPath: home + "/Documents/Escola")
+        await scan(model)
+        try await Task.sleep(for: .milliseconds(200))
+        check("o que sumiu do disco sai de Revisar", !model.suggestions.flatMap(\.paths).contains { [copy, note].contains($0) })
+        for item in model.suggestions where item.isExtra { model.dismiss(item.id) }
     }
 
     private static func testSearch(_ model: AppModel, _ home: String, _ photos: URL?) async throws {
@@ -276,6 +320,8 @@ enum DevTools {
         func arrive(_ name: String) throws { try Data(repeating: 2, count: 5_000).write(to: URL(fileURLWithPath: home + "/Downloads/" + name)) }
         func wait(_ seconds: Double, until done: () -> Bool) async { let end = Date.now.addingTimeInterval(seconds); while !done(), .now < end { try? await Task.sleep(for: .milliseconds(50)) } }
         while model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        var notices: [RuleNotice] = []
+        model.notify = { notices.append($0) }
         model.startRules()
         try arrive("antes.pdf")
         await wait(2.5) { exists("Documents/PDFs/antes.pdf") }
@@ -287,10 +333,12 @@ enum DevTools {
         model.approveRule("Downloads", model.ruleDraft?.kinds ?? [])
         try await Task.sleep(for: .milliseconds(1100)) // a data de chegada pode vir em segundos inteiros
         let marked = model.suggestions.map(\.id)
-        try arrive("chegou agora.pdf"); try arrive("filme.mp4"); try arrive("novo.dmg")
+        try arrive("chegou agora.pdf"); try arrive("filme.mp4"); try arrive("novo.dmg"); try arrive("editando.xlsx"); try arrive("~$editando.xlsx")
         await wait(8) { exists("Documents/PDFs/chegou agora.pdf") && model.history.first?.author == .rule }
         check("arquivo novo foi para a pasta certa", exists("Documents/PDFs/chegou agora.pdf") && !exists("Downloads/chegou agora.pdf"))
         check("o que já estava, os outros tipos e instaladores ficaram", ["antes.pdf", "Prova de cálculo.pdf", "filme.mp4", "novo.dmg", "app.dmg"].allSatisfy { exists("Downloads/" + $0) })
+        check("avisou uma vez, com o arquivo no lugar novo", notices.map(\.title) == ["chegou agora.pdf foi movido"] && notices.first?.body == "De Downloads para Documentos › PDFs." && notices.first?.paths == [home + "/Documents/PDFs/chegou agora.pdf"])
+        check("planilha aberta no Excel não sai do lugar", exists("Downloads/editando.xlsx") && model.filesInUse == [home + "/Downloads/editando.xlsx"])
         check("o histórico diz que foi a regra, e as sugestões continuam", model.history.first?.title == "Arrumar Downloads sozinho" && model.movedToday("Downloads") == 1 && model.suggestions.map(\.id) == marked)
         if let photos {
             model.screen = .explore; model.place = "Downloads"; model.isOrganizing = true
@@ -327,7 +375,7 @@ enum DevTools {
                 try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/Downloads/app.dmg"))
                 let secrets = MemoryStore(), network = FakeNetwork()
                 secrets.save(Data(#"{"hostID":"h","clientID":"c","email":"ana@exemplo.com","accessToken":"a","refreshToken":"r","expires":4000000000,"scopes":["chatgpt.tokens.use.direct"]}"#.utf8))
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: secrets, network: network)
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: secrets, network: network, defaults: UserDefaults(suiteName: "disk-lens-dev-conversa")!, ignoring: allBut(home), socketPath: "/tmp/disk-lens-conversa.sock", tokens: MemoryStore(), port: 0)
                 await model.chat.load()
                 check("a conta de teste está conectada", model.chat.status.canUsePlan && model.chat.model?.name == "Modelo de teste")
                 await scan(model)
@@ -353,11 +401,118 @@ enum DevTools {
                 while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
                 check("aprovada, a fatura foi para a pasta nova", manager.fileExists(atPath: home + "/Documents/Contas de casa/fatura de luz.pdf"))
                 check("o histórico diz que veio da IA", model.history.first?.author == .assistant)
+                // sugestões automáticas: só com a chave ligada, e nunca marcadas
+                try Data(repeating: 1, count: 50_000).write(to: URL(fileURLWithPath: home + "/Downloads/boleto do aluguel.pdf"))
+                try Data(repeating: 1, count: 50_000).write(to: URL(fileURLWithPath: home + "/Movies/segredo.mp4"))
+                await scan(model)
+                try await Task.sleep(for: .milliseconds(200))
+                check("desligada, a análise não chama a IA", network.sent.count == 1 && model.aloneStatus.isEmpty)
+                network.pieces = ["```disklens\n[{\"tipo\":\"mover\",\"titulo\":\"Guardar o aluguel\",\"motivo\":\"Conta de casa\",\"itens\":[\"a1\"],\"lugar\":\"Documentos\",\"pasta\":\"Casa\"},{\"tipo\":\"lixeira\",\"titulo\":\"Repetida\",\"motivo\":\"\",\"itens\":[\"s1\"]}]\n```"]
+                model.hiddenPlaces = ["Vídeos"]
+                model.suggestsAlone = true
+                while model.aloneStatus.isEmpty || model.aloneStatus.hasPrefix("Pedindo") { try await Task.sleep(for: .milliseconds(30)) }
+                let ideas = model.suggestions.filter { $0.id.hasPrefix("ia-auto-") }
+                check("ligada, traz só o que é novo, sem marcar", network.sent.count == 2 && ideas.map(\.title) == ["Guardar o aluguel"] && model.chosen.isEmpty)
+                check("lugar escondido não vai para a IA", network.sent[1].contains("boleto do aluguel") && !network.sent[1].contains("segredo"))
+                await scan(model)
+                try await Task.sleep(for: .milliseconds(200))
+                check("nova análise no mesmo dia não chama a IA de novo, e a proposta continua", network.sent.count == 2 && model.suggestions.contains { $0.title == "Guardar o aluguel" })
+                if let photos { model.screen = .connections; for dark in [false, true] { await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, photos, "conexoes\(dark ? "-escuro" : "")") } }
+                if let id = ideas.first?.id { model.dismiss(id) }
+                check("dispensada, a proposta sai", !model.suggestions.contains { $0.title == "Guardar o aluguel" })
+                model.suggestsAlone = false; model.hiddenPlaces = []
                 model.sharesNames = false; model.sharesSizes = false
                 model.ask("De novo")
-                check("com tudo desligado, nada é enviado", network.sent.count == 1 && model.briefing == nil)
+                check("com tudo desligado, nada é enviado", network.sent.count == 2 && model.briefing == nil)
                 model.sharesNames = true; model.sharesSizes = true
             } catch { check("erro: \(error)", false) }
+            UserDefaults(suiteName: "disk-lens-dev-conversa")?.removePersistentDomain(forName: "disk-lens-dev-conversa")
+            try? manager.removeItem(atPath: base)
+            exit(0)
+        }
+    }
+
+    /// A ponte de verdade, em outro processo, falando com este app.
+    private static func testBridge() {
+        let manager = FileManager.default, base = "/private" + NSTemporaryDirectory().replacingOccurrences(of: "/private", with: "") + "disk-lens-\(UUID().uuidString)", home = base + "/casa"
+        let socket = "/tmp/disk-lens-\(ProcessInfo.processInfo.processIdentifier).sock", suite = "disk-lens-dev-ponte"
+        func talk(_ lines: [String]) async throws -> [[String: Any]] {
+            let process = Process(), input = Pipe(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("disk-lens-mcp")
+            process.environment = ["DISK_LENS_SOCKET": socket]
+            process.standardInput = input; process.standardOutput = output
+            try process.run()
+            input.fileHandleForWriting.write(Data((lines.joined(separator: "\n") + "\n").utf8))
+            try input.fileHandleForWriting.close()
+            let data = await Task.detached { output.fileHandleForReading.readDataToEndOfFile() }.value
+            return data.split(separator: 10).compactMap { try? JSONSerialization.jsonObject(with: Data($0)) as? [String: Any] }
+        }
+        func text(_ answer: [String: Any]?) -> String { (((answer?["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "" }
+        let hello = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"teste","version":"1"}}}"#
+        let summary = #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"resumo_do_disco","arguments":{}}}"#
+        Task {
+            do {
+                for folder in ["Documents", "Downloads", "Movies"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
+                try Data(repeating: 1, count: 90_000).write(to: URL(fileURLWithPath: home + "/Downloads/fatura de luz.pdf"))
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: suite)!, ignoring: allBut(home), socketPath: socket, tokens: MemoryStore(), port: 0)
+                model.bridge.start(model)
+                var answers = try await talk([hello, summary])
+                check("desligada, a ponte responde, mas não mostra nada do disco", answers.count == 2 && text(answers.last).contains("não respondeu") && !manager.fileExists(atPath: socket))
+                model.bridge.setClaude(true)
+                answers = try await talk([hello, #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, #"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, summary, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"buscar_no_disco","arguments":{"texto":"fatura"}}}"#])
+                let info = text(answers.count == 4 ? answers[2] : nil)
+                check("ligada, lista as ferramentas e entrega o resumo, sem caminhos", answers.count == 4 && info.contains("fatura de luz.pdf") && !info.contains(base) && !info.contains("/casa"))
+                check("a busca diz onde está, sem o caminho completo", text(answers.last).contains("\"onde\":\"Downloads\"") && !text(answers.last).contains(base))
+                let id = info.split(separator: "\n").first.map { String($0.dropFirst("Código do resumo: ".count)) } ?? ""
+                func propose(_ id: String) -> String { #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"propor_mudancas","arguments":{"resumo":"\#(id)","propostas":[{"tipo":"mover","titulo":"Guardar a fatura","motivo":"Conta de casa","itens":["a1"],"lugar":"Documentos","pasta":"Casa"}]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"# }
+                answers = try await talk([propose("rfalso")])
+                check("proposta com resumo desconhecido é recusada", text(answers.last).contains("não vale mais") && !model.suggestions.contains(where: \.isExtra))
+                answers = try await talk([propose(id)])
+                let item = model.suggestions.first(where: \.isExtra)
+                check("a proposta chega em Revisar, desmarcada, e nada muda no disco", item?.title == "Guardar a fatura" && item?.isOn == false && item?.reason.hasPrefix("Proposta do Claude") == true && manager.fileExists(atPath: home + "/Downloads/fatura de luz.pdf"))
+                answers = try await talk([propose(id), #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"aprovar","arguments":{}}}"#])
+                check("repetida não entra de novo, e não existe ferramenta de aprovar", model.suggestions.filter(\.isExtra).count == 1 && (answers.last?["error"] as? [String: Any])?["code"] as? Int == -32602)
+                model.sharesNames = false; model.sharesSizes = false
+                answers = try await talk([summary])
+                check("com tudo desligado em \"O que a IA vê\", nada sai", text(answers.last).contains("não liberou") && !text(answers.last).contains("fatura"))
+                model.sharesNames = true; model.sharesSizes = true
+                // pela rede: mesmo pedido, com endereço e token
+                @MainActor func post(_ token: String?, _ body: String = summary) async -> (status: Int?, text: String) {
+                    var request = URLRequest(url: URL(string: "http://127.0.0.1:\(model.bridge.port)/mcp")!, timeoutInterval: 5)
+                    request.httpMethod = "POST"; request.httpBody = Data(body.utf8); request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                    guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request) else { return (nil, "") }
+                    return ((response as? HTTPURLResponse)?.statusCode, text((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]))
+                }
+                check("a rede começa fechada e sem token", !model.bridge.isNetworkOn && model.bridge.token == nil)
+                model.bridge.openNetwork(PeerAddress("127.0.0.1")!)
+                while model.bridge.port == 0, model.bridge.networkProblem == nil { try await Task.sleep(for: .milliseconds(20)) }
+                let token = model.bridge.token ?? "", remote = await post(token)
+                check("pela rede, com o token, o resumo chega", remote.status == 200 && remote.text.contains("fatura de luz.pdf") && !remote.text.contains(base))
+                let without = await post(nil)
+                check("sem o token, nada sai", without.status == 401 && without.text.isEmpty)
+                let code = remote.text.split(separator: "\n").first.map { String($0.dropFirst("Código do resumo: ".count)) } ?? ""
+                _ = await post(token, #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"propor_mudancas","arguments":{"resumo":"\#(code)","propostas":[{"tipo":"tag","titulo":"Marcar contas","itens":["a1"],"tag":"Casa"}]}}}"#)
+                check("a proposta da rede chega identificada e desmarcada", model.suggestions.contains { $0.title == "Marcar contas" && !$0.isOn && $0.reason.hasPrefix("Proposta recebida pela rede") })
+                model.bridge.renewToken()
+                try await Task.sleep(for: .milliseconds(400))
+                let old = await post(token), new = await post(model.bridge.token)
+                check("trocar o token derruba o antigo", old.status == 401 && new.status == 200)
+                if let photos = CommandLine.arguments.last, photos.hasPrefix("/"), photos != CommandLine.arguments[0] {
+                    let folder = URL(fileURLWithPath: photos)
+                    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                    model.screen = .connections
+                    for dark in [false, true] { await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "conexoes\(dark ? "-escuro" : "")") }
+                    await save(NetworkSetupView(address: "192.168.0.20").environment(model), CGSize(width: 540, height: 520), false, folder, "rede")
+                    await save(ClaudeSetupView(), CGSize(width: 540, height: 340), false, folder, "claude")
+                }
+                model.bridge.closeNetwork()
+                let closed = await post(model.bridge.token)
+                check("desligar fecha a rede na hora", closed.status == nil && !model.bridge.isNetworkOn)
+                model.bridge.setClaude(false)
+                check("desligar fecha a ponte na hora", !manager.fileExists(atPath: socket))
+            } catch { check("erro: \(error)", false) }
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
             try? manager.removeItem(atPath: base)
             exit(0)
         }

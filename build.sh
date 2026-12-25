@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 swift build -c release --product DiskLens
+swift build -c release --product disk-lens-mcp
 BIN="$(swift build -c release --show-bin-path)/DiskLens"
 APP="build/Disk Lens.app"
 VERSION="$(cat VERSION)"
@@ -15,6 +16,7 @@ VERSION="$(cat VERSION)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN" "$APP/Contents/MacOS/DiskLens"
+cp "$(dirname "$BIN")/disk-lens-mcp" "$APP/Contents/MacOS/disk-lens-mcp" # ponte do plugin do Claude
 mkdir -p "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -38,8 +40,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 if security find-certificate -c "Disk Lens Local" >/dev/null 2>&1; then
+  codesign --force --sign "Disk Lens Local" --identifier com.gril0.disk-lens.mcp "$APP/Contents/MacOS/disk-lens-mcp"
   codesign --force --sign "Disk Lens Local" "$APP"
 else
+  codesign --force --sign - --identifier com.gril0.disk-lens.mcp "$APP/Contents/MacOS/disk-lens-mcp"
   codesign --force --sign - "$APP"
   echo "dica: rode ./make-cert.sh uma vez, para o macOS não esquecer o Acesso Total ao Disco a cada compilação"
 fi

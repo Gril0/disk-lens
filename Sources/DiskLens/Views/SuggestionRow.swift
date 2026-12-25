@@ -5,6 +5,7 @@ import SwiftUI
 struct SuggestionRow: View {
     @Binding var item: Suggestion
     @State var isOpen = false
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,6 +24,10 @@ struct SuggestionRow: View {
                 }
                 .toggleStyle(CheckRow())
                 if item.kind == .tag { RenameTagButton(suggestion: item) }
+                if item.isExtra {
+                    Button { model.dismiss(item.id) } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.secondary).frame(width: 28, height: 44).contentShape(.rect) }
+                        .buttonStyle(.plain).help("Dispensar esta proposta").accessibilityLabel("Dispensar \(item.title)")
+                }
                 Button { withAnimation(.easeOut(duration: 0.15)) { isOpen.toggle() } } label: {
                     Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.secondary).rotationEffect(.degrees(isOpen ? 180 : 0)).frame(width: 34, height: 44).contentShape(.rect)
                 }
@@ -55,7 +60,7 @@ private struct ItemPicker: View {
                 Spacer()
                 Text(item.kind == .move ? "Clique no destino para trocar" : "\(ByteText.count(item.selected.count, "marcado", "marcados"))").detail()
             }
-            if item.count > 7 { ScrollView { rows }.frame(height: 7 * 42) } else { rows }
+            if item.count > 7 { ScrollView { rows }.frame(height: 7 * (item.changes[0].twin == nil ? 42 : 56)) } else { rows }
         }
         .padding(.trailing, 8)
     }
@@ -68,11 +73,12 @@ private struct ItemPicker: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text((change.source as NSString).lastPathComponent).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                             Text((change.source as NSString).deletingLastPathComponent.short).detail(11).lineLimit(1).truncationMode(.middle)
+                            if let twin = change.twin { Text("Fica: \(twin.path.short)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.good).lineLimit(1).truncationMode(.middle) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .toggleStyle(CheckRow())
-                    if item.kind == .move { DestinationButton(item: item, change: change) } else { Text(change.tag.map { "recebe \($0)" } ?? ByteText.size(change.bytes)).detail().fixedSize() }
+                    if item.kind == .move { DestinationButton(item: item, change: change) } else { Text(change.tag.map { "recebe \($0)" } ?? (change.twin != nil && change.bytes == 0 ? "não libera espaço" : ByteText.size(change.bytes))).detail().fixedSize() }
                 }
                 .frame(minHeight: 42)
                 .contextMenu { Button("Mostrar no Finder") { AppModel.reveal([change.source]) } }

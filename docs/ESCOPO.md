@@ -7,7 +7,7 @@
 | 0. Estimativa | Quantos itens há no disco, quanto está ocupado e quão trabalhosa será a análise | Contadores do próprio volume, sem percorrer pastas |
 | 1. Mapa | Peso, número de arquivos e de subpastas de cada pasta | Percorre os metadados, sem abrir arquivos |
 | 2. Detalhe | Tipos, arquivos grandes, itens antigos, caches e sobras de desenvolvimento | Regras sobre o índice do nível 1 |
-| 3. Profundo | Arquivos duplicados e contexto das pastas | Lê conteúdo, só nas pastas escolhidas |
+| 3. Profundo | Cópias iguais e assunto pelo texto | Lê conteúdo, só nas pastas escolhidas. Nada sai do Mac nem fica guardado |
 
 O nível 0 vale para o volume inteiro e soma arquivos e pastas. A separação por pasta aparece no nível 1.
 
@@ -18,6 +18,7 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 - Lista o que pode sair, com o motivo e o espaço que volta.
 - Remover é mandar para a Lixeira. O espaço só volta quando a Lixeira é esvaziada, e o app deixa isso claro.
 - Pastas do sistema ficam protegidas.
+- De arquivos repetidos, uma cópia sempre fica. O app mostra qual e confere que ela continua igual antes de mexer na outra.
 
 ## Organização
 
@@ -36,6 +37,8 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 - A pessoa escolhe os tipos de arquivo. Instaladores, compactados e pastas nunca entram.
 - Depois disso, o app move só os arquivos que chegarem, com histórico e desfazer. O que já estava no lugar não muda.
 - O que a pessoa reverter ou trouxer de volta não é movido de novo.
+- Arquivo em uso espera: o app não move o que um programa está segurando nem o que a pessoa abriu para editar.
+- Ao mover, avisa com os botões Abrir e Mostrar no Finder.
 - Funciona com a janela fechada. Pausar vale para todas as regras; ao retomar, o app arruma o que chegou na pausa.
 - A Lixeira sempre pede aprovação.
 
@@ -49,10 +52,12 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 ## IA
 
 - **Conversa:** responde sobre o disco e traz propostas prontas para revisar.
-- **Agente:** depois da análise, sugere limpezas, tags e organização, também pelo estilo de uso da pessoa.
+- **Agente:** depois da análise, sugere limpezas, tags e organização. Começa desligado, porque manda o resumo sem a pessoa perguntar. No máximo uma vez por dia.
 - **ChatGPT dentro do app:** a pessoa entra com a conta dela e usa o próprio plano. Atende a conversa e o agente.
-- **Claude pelo plugin:** a conversa acontece no app do Claude, que lê a análise e manda propostas para Revisar.
-- **ai-center:** agentes externos, também só com leitura e proposta.
+- **Claude pelo plugin:** a conversa acontece no Claude Code, que lê a análise e manda propostas para Revisar.
+- **ai-center:** agentes em outro computador da pessoa, pela rede, também só com leitura e proposta.
+- **O que a IA vê:** a pessoa libera nomes, tamanhos e lugares, e isso vale para todas. O conteúdo dos arquivos nunca é enviado.
+- Proposta que a pessoa não pediu na hora chega desmarcada e pode ser dispensada.
 - Sem conexão ou sem internet, análise, exploração e limpeza por regras continuam funcionando.
 
 ## Como uma mudança acontece

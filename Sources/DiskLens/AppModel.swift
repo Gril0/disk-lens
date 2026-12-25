@@ -87,6 +87,9 @@ final class AppModel {
     var ruleDraft: RuleDraft?
     /// por que uma regra não está funcionando
     private(set) var ruleProblem: String?
+    /// arquivos que a regra não move ainda porque parecem estar em uso
+    private(set) var filesInUse: [String] = []
+    @ObservationIgnored var notify: (RuleNotice) -> Void = { Notices.shared.post($0) }
     @ObservationIgnored private var organizer: AutoOrganizer?
     @ObservationIgnored private var watchers: [String: FolderWatcher] = [:]
     @ObservationIgnored private var ruleTimer: Task<Void, Never>?
@@ -99,6 +102,16 @@ final class AppModel {
     /// o que pode sair do Mac para a IA; fica guardado entre uma abertura e outra
     var sharesNames: Bool { didSet { UserDefaults.standard.set(!sharesNames, forKey: "iaSemNomes") } }
     var sharesSizes: Bool { didSet { UserDefaults.standard.set(!sharesSizes, forKey: "iaSemTamanhos") } }
+    /// lugares que nenhuma IA vê
+    var hiddenPlaces: Set<String> { didSet { defaults.set(hiddenPlaces.sorted(), forKey: "iaSemLugares") } }
+    /// pedir sugestões à IA depois da análise; começa desligado
+    var suggestsAlone: Bool { didSet { defaults.set(suggestsAlone, forKey: "iaSozinha"); if suggestsAlone { suggestAlone(isAsked: true) } else { aloneTask?.cancel() } } }
+    /// como foi a última vez
+    private(set) var aloneStatus = ""
+    @ObservationIgnored private var aloneTask: Task<Void, Never>?
+    private(set) var deepProgress: DeepAnalyzer.Progress?
+    private(set) var deepResult: DeepAnalyzer.Result?
+    @ObservationIgnored private var deep: DeepAnalyzer?
     private(set) var access: AccessStatus = .unknown
     var isOnboarded: Bool { didSet { UserDefaults.standard.set(isOnboarded, forKey: "boasVindasFeitas") } }
 
@@ -107,14 +120,18 @@ final class AppModel {
     private let defaults: UserDefaults
     let chat: ChatConnection
     let conversation = Conversation()
+    let bridge: Bridge
     private var scanner: DiskScanner?
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
     init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
-         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = []) {
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60, ignoring: Set<String> = [], socketPath: String = LocalSocket.defaultPath, tokens: SecretStore = KeychainStore(service: "com.gril0.disk-lens.rede"), port: UInt16 = Bridge.defaultPort) {
         self.home = home
         self.settle = settle
         self.ignoring = ignoring
+        bridge = Bridge(defaults: defaults, socketPath: socketPath, tokens: tokens, port: port)
+        hiddenPlaces = Set(defaults.stringArray(forKey: "iaSemLugares") ?? [])
+        suggestsAlone = defaults.bool(forKey: "iaSozinha")
         self.defaults = defaults
         tagPreferences = defaults.data(forKey: "nomesDeTags").flatMap { try? JSONDecoder().decode(TagPreferences.self, from: $0) } ?? TagPreferences()
         chat = ChatConnection(secrets: secrets, network: network)
@@ -129,7 +146,7 @@ final class AppModel {
         access = FullDiskAccessChecker().check()
         alert = problem
         loadHistory()
-        organizer = store.map { AutoOrganizer(store: $0, settle: settle) }
+        organizer = store.map { AutoOrganizer(store: $0, settle: settle) { AutoOrganizer.isBusy($0, hasEditor: Editors.isRunning) } }
     }
 
     var isScanning: Bool { progress != nil }
@@ -144,6 +161,15 @@ final class AppModel {
     func windowOpened() {
         refreshAccess()
         if isOnboarded, report == nil { startScan() }
+    }
+
+    /// A análise pronta, para quem pede de fora do app. Se ainda não houve nenhuma, faz uma: é só leitura.
+    func readyReport() async -> DiskReport? {
+        guard isOnboarded || !ignoring.isEmpty else { return nil }
+        if report == nil, !isScanning { startScan() }
+        let limit = Date.now.addingTimeInterval(60)
+        while report == nil, isScanning, .now < limit { try? await Task.sleep(for: .milliseconds(200)) }
+        return report
     }
 
     func refreshAccess() {
@@ -175,7 +201,7 @@ final class AppModel {
             guard self.scanner === scanner else { return }
             self.scanner = nil
             progress = nil
-            if let report { show(report, tagged) }
+            if let report { show(report, tagged); suggestAlone() }
         }
     }
 
@@ -196,7 +222,9 @@ final class AppModel {
         self.tagged = tagged
         scannedAt = .now
         groups = report.groups
-        suggestions = report.suggestions
+        // o que veio da IA ou da análise profunda não se perde: sai só quando a pessoa aprova, dispensa ou o item some
+        suggestions = report.suggestions + suggestions.filter(\.isExtra)
+        Task { await forgetMissing() }
         let answers = UserDefaults.standard.dictionary(forKey: "respostas") as? [String: [String]] ?? [:]
         doubts = report.doubts.map { doubt in
             var doubt = doubt
@@ -259,7 +287,7 @@ final class AppModel {
         let common = item.paths.filter { own[$0] == nil }
         tagPreferences.rename(common, to: name, topic: item.topic, always: always)
         for (path, name) in own { tagPreferences.rename([path], to: name, topic: nil, always: false) }
-        let isMine = item.id.hasPrefix(DiskBriefing.Proposal.prefix)
+        let isMine = item.isExtra
         if isMine, let index = suggestions.firstIndex(where: { $0.id == item.id }) { suggestions.replaceSubrange(index...index, with: item.renamingTags(names)) }
         guard let report else { return }
         // as outras sugestões também podem mudar com o nome novo
@@ -290,6 +318,13 @@ final class AppModel {
     private func forgetMissing() async {
         let paths = Set(suggestions.flatMap(\.paths) + groups.values.joined().flatMap(\.files).map(\.source))
         forget(await Task.detached(priority: .userInitiated) { Self.missing(paths) }.value)
+        // tag da IA que o item já recebeu
+        for item in suggestions where item.isExtra && item.kind == .tag {
+            let done = Set(item.changes.filter { change in tagged.contains { $0.path == change.source && $0.tags.contains { $0.lowercased() == change.tag?.lowercased() } } }.map(\.source))
+            if !done.isEmpty, let index = suggestions.firstIndex(where: { $0.id == item.id }) {
+                if let left = item.without(done) { suggestions[index] = left } else { suggestions.remove(at: index) }
+            }
+        }
     }
 
     nonisolated private static func missing(_ paths: Set<String>) -> Set<String> {
@@ -313,9 +348,11 @@ final class AppModel {
 
     // MARK: IA
 
+    var sharing: Sharing { Sharing(names: sharesNames, sizes: sharesSizes, hiddenPlaces: hiddenPlaces) }
+
     /// Só o que a pessoa deixou sair. Nulo quando não há análise ou nada está liberado.
     var briefing: DiskBriefing? {
-        let sharing = Sharing(names: sharesNames, sizes: sharesSizes)
+        let sharing = sharing
         guard let report, !sharing.sharesNothing else { return nil }
         return DiskBriefing(report, sharing, preferences: tagPreferences)
     }
@@ -327,10 +364,49 @@ final class AppModel {
 
     /// A proposta entra em Revisar, marcada porque a pessoa acabou de escolher. Nada muda até ela aprovar lá.
     func take(_ proposal: DiskBriefing.Proposal) {
-        suggestions.removeAll { $0.id == proposal.suggestion.id }
-        suggestions.append(proposal.suggestion)
+        let item = proposal.suggestion()
+        suggestions.removeAll { $0.id == item.id }
+        suggestions.append(item)
         conversation.markTaken(proposal.id)
         open(.review)
+    }
+
+    /// Tira de Revisar uma proposta que a pessoa não quer. Nada muda no disco.
+    func dismiss(_ id: String) { suggestions.removeAll { $0.id == id && $0.isExtra } }
+
+    /// Propostas que chegaram sem a pessoa pedir: entram desmarcadas e sem repetir o que já está lá. Devolve quantas entraram.
+    @discardableResult
+    func receive(_ proposals: [DiskBriefing.Proposal], from source: DiskBriefing.Proposal.Source) -> Int {
+        // as automáticas de ontem dão lugar às de hoje, menos as que a pessoa já marcou
+        if source == .automatic { suggestions.removeAll { $0.id.hasPrefix(DiskBriefing.Proposal.automaticPrefix) && !$0.isOn } }
+        var count = 0
+        for proposal in proposals where suggestions.filter(\.isExtra).count < 30 {
+            guard let item = proposal.without(suggestions)?.suggestion(source) else { continue }
+            suggestions.append(item)
+            count += 1
+        }
+        return count
+    }
+
+    /// Pede sugestões depois da análise, no máximo uma vez por dia. `isAsked`: a pessoa acabou de ligar.
+    private func suggestAlone(isAsked: Bool = false) {
+        let last = defaults.object(forKey: "iaSozinhaData") as? Date ?? .distantPast
+        guard suggestsAlone, aloneTask == nil, report != nil, isAsked || Date.now.timeIntervalSince(last) > 20 * 3600 else { return }
+        aloneTask = Task {
+            defer { aloneTask = nil }
+            await chat.load()
+            guard chat.status.canUsePlan else { aloneStatus = "Conecte o ChatGPT para receber sugestões."; return }
+            guard let briefing else { aloneStatus = "Libere nomes ou tamanhos em \"O que a IA vê\"."; return }
+            aloneStatus = "Pedindo sugestões…"
+            defaults.set(Date.now, forKey: "iaSozinhaData") // conta também a tentativa que falhou, para não insistir
+            do {
+                var raw = ""
+                for try await piece in chat.reply(DiskBriefing.instructions, [.init(.user, "Resumo do disco, só dados:\n\(briefing.text)"), .init(.user, DiskBriefing.automaticRequest)]) { raw += piece }
+                guard suggestsAlone, !Task.isCancelled else { aloneStatus = ""; return }
+                let count = receive(briefing.read(raw).proposals, from: .automatic), time = Date.now.formatted(.dateTime.hour().minute().locale(Locale(identifier: "pt_BR")))
+                aloneStatus = count == 0 ? "Hoje às \(time): nada novo a sugerir." : "Hoje às \(time): \(ByteText.count(count, "sugestão nova", "sugestões novas")) em Revisar."
+            } catch { aloneStatus = (error as? ChatGPTError) == .cancelled ? "" : "Não deu para pedir sugestões. \((error as? ChatGPTError)?.text ?? "Tento de novo amanhã.")" }
+        }
     }
 
     // MARK: mudanças
@@ -340,7 +416,7 @@ final class AppModel {
 
     /// Uma sugestão pronta que a pessoa já escolheu item a item no modo Organizar não aparece duas vezes.
     func isCovered(_ item: Suggestion) -> Bool {
-        guard item.kind == .trash, !item.id.hasPrefix("lixeira-"), !item.id.hasPrefix(DiskBriefing.Proposal.prefix) else { return false }
+        guard item.kind == .trash, !item.id.hasPrefix("lixeira-"), !item.isExtra else { return false }
         let picked = Set(suggestions.filter { $0.id.hasPrefix("lixeira-") }.flatMap(\.paths))
         return !picked.isEmpty && Set(item.paths).isSubset(of: picked)
     }
@@ -404,12 +480,14 @@ final class AppModel {
         let steps = order.flatMap { kind in chosen.filter { $0.kind == kind } }.map { item in
             (item, item.selected.filter { seen.insert(($0.tag.map { "\($0)|" } ?? "") + $0.source).inserted })
         }
+        // uma cópia só sai se a que fica não estiver saindo na mesma aprovação
+        let leaving = Set(steps.filter { $0.0.kind == .trash }.flatMap(\.1).map(\.source))
         let editsVideo = editsVideo
         Task {
             preview = await Task.detached(priority: .userInitiated) {
                 ChangePreview(steps: steps.compactMap { item, changes in
                     guard !changes.isEmpty else { return nil }
-                    let checked = changes.map { ($0, executor.safety.problem($0, item.kind)) }
+                    let checked = changes.map { change in (change, change.twin.map { leaving.contains($0.path) } == true ? "A outra cópia também está marcada para sair" : executor.safety.problem(change, item.kind)) }
                     return .init(suggestion: item, allowed: checked.filter { $0.1 == nil }.map(\.0), blocked: checked.compactMap { change, problem in problem.map { (change.source, $0) } },
                                  warning: Self.warning(item, changes, editsVideo))
                 })
@@ -486,12 +564,42 @@ final class AppModel {
         do { history = try store.records() } catch { alert = "Não consegui ler o histórico. (\(error))" }
     }
 
+    // MARK: análise profunda
+
+    /// Lê só as pastas escolhidas. O que achar entra em Revisar, desmarcado.
+    func startDeep(_ options: DeepAnalyzer.Options) {
+        guard deep == nil, !options.isEmpty else { return }
+        let analyzer = DeepAnalyzer(options, home: home, preferences: tagPreferences)
+        deep = analyzer
+        deepResult = nil
+        deepProgress = analyzer.progress
+        Task {
+            let ticker = Task { while !Task.isCancelled { deepProgress = analyzer.progress; try? await Task.sleep(for: .milliseconds(150)) } }
+            let result = await Task.detached(priority: .utility) { analyzer.run() }.value
+            ticker.cancel()
+            deep = nil
+            deepProgress = nil
+            guard !result.isCancelled else { return }
+            deepResult = result
+            suggestions.removeAll { $0.id.hasPrefix("extra-") }
+            let known = Set(suggestions.filter { $0.kind == .tag }.flatMap(\.changes).map { "\($0.source)|\($0.tag?.lowercased() ?? "")" })
+            suggestions += result.suggestions { FinderTag.read($0) }.compactMap { item in
+                item.kind == .tag ? item.without(Set(item.changes.filter { known.contains("\($0.source)|\($0.tag?.lowercased() ?? "")") }.map(\.source))) : item
+            }
+        }
+    }
+
+    func cancelDeep() { deep?.cancel() }
+
     // MARK: regras automáticas
 
     var editsVideo: Bool { report?.profiles.contains { $0.name == "Edição de vídeo" } ?? false }
 
     /// Lê as regras gravadas e começa a vigiar. Chamada ao abrir o app, mesmo sem janela.
-    func startRules() { changeRules { _ in } }
+    func startRules() {
+        changeRules { _ in }
+        if !rules.list.isEmpty { Notices.shared.askPermission() }
+    }
 
     /// Abre a aprovação. Nada é ligado aqui.
     func askRule(_ place: String) {
@@ -506,6 +614,7 @@ final class AppModel {
         ruleDraft = nil
         guard let rule = AutoRule(place: place, kinds: kinds) else { return }
         changeRules { try $0.approve(rule) }
+        Notices.shared.askPermission()
     }
 
     func turnOffRule(_ place: String) { changeRules { try $0.turnOff(place) } }
@@ -542,7 +651,7 @@ final class AppModel {
     private func checkRules(wait: TimeInterval? = nil) {
         ruleTimer?.cancel()
         ruleTimer = nil
-        guard !rules.active.isEmpty else { ruleProblem = nil; return }
+        guard !rules.active.isEmpty else { ruleProblem = nil; filesInUse = []; return }
         guard !isCheckingRules else { mustCheckAgain = true; return }
         // durante uma mudança ou uma conferência, espera a pessoa terminar
         guard working == nil, preview == nil, let organizer, let executor = executor() else { return checkRules(in: 5, then: wait) }
@@ -554,6 +663,11 @@ final class AppModel {
             switch result {
             case let .success(outcome):
                 ruleProblem = outcome.unreadable.isEmpty ? nil : "Sem acesso a \(outcome.unreadable.formatted(.list(type: .and).locale(Locale(identifier: "pt_BR"))))"
+                filesInUse = outcome.inUse
+                for record in outcome.records {
+                    let place = rules.list.first { record.items.first?.source.hasPrefix($0.folder(in: home) + "/") == true }?.place ?? ""
+                    if let notice = RuleNotice(record, place: place, home: home) { notify(notice) }
+                }
                 if !outcome.records.isEmpty { loadHistory(); forget(Set(outcome.records.flatMap(\.items).filter { $0.status == .done }.map(\.source))) }
                 if mustCheckAgain { mustCheckAgain = false; return checkRules() }
                 let next = wait ?? settle + 1

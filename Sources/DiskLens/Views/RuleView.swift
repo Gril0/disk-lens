@@ -33,7 +33,8 @@ struct RuleView: View {
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.orangeText).fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 8) {
-                note("clock", "Espera o download terminar e o arquivo ficar 1 minuto sem mudar.")
+                note("clock", "Espera o download terminar e o arquivo ficar 1 minuto sem mudar. Se você abriu para editar, espera você terminar.")
+                note("bell", "Avisa quando mover, com botões para abrir ou mostrar no Finder.")
                 note("arrow.uturn.backward", "Tudo fica no Histórico, com Reverter. O que você reverter não é movido de novo.")
                 note("trash.slash", "Nada vai para a Lixeira. Instaladores, compactados e pastas ficam onde estão.")
                 note("menubar.rectangle", "Funciona com a janela fechada. Você pausa pelo ícone perto do Wi-Fi.")
