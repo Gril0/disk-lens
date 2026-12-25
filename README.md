@@ -2,7 +2,7 @@
 
 App nativo e local para macOS que analisa o disco, ajuda a limpar e organiza pastas. Você faz tudo à mão ou com a ajuda de uma IA conectada por MCP. Nada muda no disco sem a sua aprovação.
 
-> **Versão beta (0.1.0).** O app já analisa o disco, move arquivos soltos e manda para a Lixeira depois da sua aprovação, com Reverter. Ainda não cria tags.
+> **Versão beta (0.1.0).** O app já analisa o disco, move arquivos soltos e manda para a Lixeira depois da sua aprovação, com Reverter.
 
 ## O que a beta já faz
 
@@ -10,11 +10,12 @@ App nativo e local para macOS que analisa o disco, ajuda a limpar e organiza pas
 - Mostra o que mais pesa, quem criou cada pasta e o que não pôde ser lido.
 - Sugere limpeza: sobras de projetos, instaladores, compactados grandes e caches.
 - Separa arquivos soltos por tipo e assunto, em pastas novas.
+- Cria tags do Finder por assunto, com sugestões que aprendem os nomes que você prefere, e mostra tudo de um assunto em um lugar só.
 - Aprova item por item, guarda no histórico e reverte.
 - Conversa com o ChatGPT, com a sua conta e o seu plano, e recebe propostas para revisar.
 - Fica na barra de menus; o Dock só aparece com a janela aberta.
 
-Ainda em construção: criar tags, regras automáticas, sugestões automáticas da IA, plugin do Claude e análise profunda.
+Ainda em construção: regras automáticas, sugestões automáticas da IA, plugin do Claude e análise profunda.
 
 ### Instalar a beta
 

@@ -189,5 +189,5 @@ struct OverviewView: View {
 }
 
 extension Suggestion {
-    var gain: String { kind == .trash ? ByteText.size(bytes) : count == 1 ? "1 arquivo" : "\(ByteText.count(count)) arquivos" }
+    var gain: String { kind == .trash ? ByteText.size(bytes) : kind == .tag ? (count == 1 ? "1 item" : "\(ByteText.count(count)) itens") : count == 1 ? "1 arquivo" : "\(ByteText.count(count)) arquivos" }
 }

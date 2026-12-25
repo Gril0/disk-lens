@@ -92,6 +92,8 @@ struct ExploreView: View {
         .background(on ? Theme.soft : .clear, in: .rect(cornerRadius: 12, style: .continuous))
     }
 
+    private func path(_ folder: Folder) -> String? { folder.node.map { report.scan.path($0) } ?? (folder.id.hasPrefix("/") ? folder.id : nil) }
+
     @ViewBuilder private var detail: some View {
         if let folder {
             Card(spacing: 16) {
@@ -99,7 +101,7 @@ struct ExploreView: View {
                     Text(folder.origin).detail()
                     Text(folder.name).title(22).lineLimit(2)
                     Text(ByteText.size(folder.bytes)).title(33)
-                    Text("\(ByteText.count(folder.files)) arquivos, \(ByteText.count(folder.folders)) subpastas").detail()
+                    Text("\(ByteText.count(folder.files, "arquivo", "arquivos")), \(ByteText.count(folder.folders, "subpasta", "subpastas"))").detail()
                     Text("Última mudança \(ByteText.ago(folder.newest))").detail()
                 }
                 VStack(alignment: .leading, spacing: 3) {
@@ -110,11 +112,13 @@ struct ExploreView: View {
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(folder.movable ? Theme.soft : Theme.orangeSoft, in: .rect(cornerRadius: 16, style: .continuous))
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Tags").font(.system(size: 14, weight: .bold))
-                    if folder.tags.isEmpty { Text("Nenhuma tag ainda").detail() }
-                    HStack(spacing: 8) {
-                        ForEach(folder.tags.prefix(2), id: \.self) { TagLabel(name: $0).padding(.horizontal, 12).frame(height: 32).background(Theme.soft, in: .capsule) }
+                    HStack {
+                        Text("Tags").font(.system(size: 14, weight: .bold))
+                        Spacer()
+                        if let path = path(folder), model.canTag(path) { TagPicker(path: path, current: folder.tags) }
                     }
+                    if folder.tags.isEmpty { Text("Nenhuma tag ainda").detail() }
+                    ForEach(folder.tags.prefix(4), id: \.self) { TagLabel(name: $0) }
                 }
                 if folder.cleanupBytes > 1_000_000 {
                     Divider()
