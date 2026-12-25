@@ -38,7 +38,7 @@ struct HistoryView: View {
                     Text(record.title).font(.system(size: 16, weight: .bold))
                     Text("\(record.date.formatted(.dateTime.day().month(.wide).hour().minute().locale(Locale(identifier: "pt_BR")))) · \(record.author.rawValue)").detail()
                     Text([done > 0 ? "\(ByteText.count(done)) \(record.kind == .trash ? "na Lixeira" : record.kind == .tag ? "com a tag" : "no lugar novo")" : nil, undone > 0 ? "\(ByteText.count(undone)) de volta" : nil,
-                          skipped > 0 ? "\(ByteText.count(skipped)) não mudaram" : nil].compactMap(\.self).joined(separator: " · ")).font(.system(size: 13, weight: .semibold))
+                          skipped > 0 ? "\(ByteText.count(skipped)) \(skipped == 1 ? "não mudou" : "não mudaram")" : nil].compactMap(\.self).joined(separator: " · ")).font(.system(size: 13, weight: .semibold))
                 }
                 ItemLines(lines: record.items.map { ($0.source.short, detail($0, record.kind)) }, limit: 3)
             }

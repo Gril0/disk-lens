@@ -49,6 +49,9 @@ struct ChangePreview: Identifiable, Sendable {
     var trashBytes: Int64 { steps.filter { $0.suggestion.kind == .trash }.reduce(0) { $0 + $1.bytes } }
 }
 
+/// Uma regra à espera do ok da pessoa.
+struct RuleDraft: Identifiable { var id: String { place }; let place: String, kinds: Set<LooseFileSorter.Kind> }
+
 struct WorkProgress { let title: String; var done: Int, total: Int }
 
 @MainActor @Observable
@@ -79,6 +82,18 @@ final class AppModel {
     private let store: ChangeStore?
     private let home: String
 
+    /// regras aprovadas pela pessoa, como estão gravadas
+    private(set) var rules = AutoRules()
+    var ruleDraft: RuleDraft?
+    /// por que uma regra não está funcionando
+    private(set) var ruleProblem: String?
+    @ObservationIgnored private var organizer: AutoOrganizer?
+    @ObservationIgnored private var watchers: [String: FolderWatcher] = [:]
+    @ObservationIgnored private var ruleTimer: Task<Void, Never>?
+    @ObservationIgnored private var isCheckingRules = false
+    @ObservationIgnored private var mustCheckAgain = false
+    @ObservationIgnored private let settle: TimeInterval
+
     /// o que pode sair do Mac para a IA; fica guardado entre uma abertura e outra
     var sharesNames: Bool { didSet { UserDefaults.standard.set(!sharesNames, forKey: "iaSemNomes") } }
     var sharesSizes: Bool { didSet { UserDefaults.standard.set(!sharesSizes, forKey: "iaSemTamanhos") } }
@@ -94,8 +109,9 @@ final class AppModel {
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
     init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
-         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard) {
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard, settle: TimeInterval = 60) {
         self.home = home
+        self.settle = settle
         self.defaults = defaults
         tagPreferences = defaults.data(forKey: "nomesDeTags").flatMap { try? JSONDecoder().decode(TagPreferences.self, from: $0) } ?? TagPreferences()
         chat = ChatConnection(secrets: secrets, network: network)
@@ -110,6 +126,7 @@ final class AppModel {
         access = FullDiskAccessChecker().check()
         alert = problem
         loadHistory()
+        organizer = store.map { AutoOrganizer(store: $0, settle: settle) }
     }
 
     var isScanning: Bool { progress != nil }
@@ -345,7 +362,7 @@ final class AppModel {
         let steps = order.flatMap { kind in chosen.filter { $0.kind == kind } }.map { item in
             (item, item.changes.filter { seen.insert(($0.tag.map { "\($0)|" } ?? "") + $0.source).inserted })
         }
-        let editsVideo = report?.profiles.contains { $0.name == "Edição de vídeo" } ?? false
+        let editsVideo = editsVideo
         Task {
             preview = await Task.detached(priority: .userInitiated) {
                 ChangePreview(steps: steps.compactMap { item, changes in
@@ -421,6 +438,100 @@ final class AppModel {
     private func loadHistory() {
         guard let store else { return }
         do { history = try store.records() } catch { alert = "Não consegui ler o histórico. (\(error))" }
+    }
+
+    // MARK: regras automáticas
+
+    var editsVideo: Bool { report?.profiles.contains { $0.name == "Edição de vídeo" } ?? false }
+
+    /// Lê as regras gravadas e começa a vigiar. Chamada ao abrir o app, mesmo sem janela.
+    func startRules() { changeRules { _ in } }
+
+    /// Abre a aprovação. Nada é ligado aqui.
+    func askRule(_ place: String) {
+        guard AutoRule.folders[place] != nil else { return }
+        // o que a pessoa marcou como Deixar ou Lixeira vem desligado
+        let left = Set((groups[place] ?? []).filter { $0.decision != .move }.compactMap { LooseFileSorter.Kind(rawValue: $0.name) })
+        ruleDraft = RuleDraft(place: place, kinds: rules[place]?.kinds ?? Set(AutoRule.kinds).subtracting(left))
+    }
+
+    /// Só é chamada pelo botão da aprovação.
+    func approveRule(_ place: String, _ kinds: Set<LooseFileSorter.Kind>) {
+        ruleDraft = nil
+        guard let rule = AutoRule(place: place, kinds: kinds) else { return }
+        changeRules { try $0.approve(rule) }
+    }
+
+    func turnOffRule(_ place: String) { changeRules { try $0.turnOff(place) } }
+    func pauseRules(_ isPaused: Bool) { changeRules { try $0.setPaused(isPaused) } }
+
+    /// quantos arquivos a regra deste lugar moveu hoje e continuam no lugar novo
+    func movedToday(_ place: String) -> Int {
+        let folder = AutoRule.folders[place].map { "\(home)/\($0)/" } ?? "-"
+        return history.filter { $0.author == .rule && Calendar.current.isDateInToday($0.date) }.flatMap(\.items).filter { $0.status == .done && $0.source.hasPrefix(folder) }.count
+    }
+
+    private func changeRules(_ change: (ChangeStore) throws -> Void) {
+        guard let store else { return }
+        do { try change(store); rules = try store.rules() } catch { alert = "As regras automáticas não foram gravadas. (\(error))" }
+        watchFolders()
+        checkRules()
+    }
+
+    private func watchFolders() {
+        let active = rules.active
+        watchers = watchers.filter { place, _ in active.contains { $0.place == place } }
+        for rule in active where watchers[rule.place] == nil {
+            let place = rule.place
+            watchers[place] = FolderWatcher(rule.folder(in: home)) { gone in
+                Task { @MainActor [weak self] in
+                    if gone { self?.watchers[place] = nil } // a próxima conferência vigia a pasta nova
+                    self?.checkRules()
+                }
+            }
+        }
+    }
+
+    /// Olha os lugares com regra. `wait` cresce enquanto um arquivo não termina de chegar.
+    private func checkRules(wait: TimeInterval? = nil) {
+        ruleTimer?.cancel()
+        ruleTimer = nil
+        guard !rules.active.isEmpty else { ruleProblem = nil; return }
+        guard !isCheckingRules else { mustCheckAgain = true; return }
+        // durante uma mudança ou uma conferência, espera a pessoa terminar
+        guard working == nil, preview == nil, let organizer, let executor = executor() else { return checkRules(in: 5, then: wait) }
+        isCheckingRules = true
+        Task {
+            let result = await Task { try await organizer.check(executor) }.result
+            isCheckingRules = false
+            watchFolders()
+            switch result {
+            case let .success(outcome):
+                ruleProblem = outcome.unreadable.isEmpty ? nil : "Sem acesso a \(outcome.unreadable.formatted(.list(type: .and).locale(Locale(identifier: "pt_BR"))))"
+                if !outcome.records.isEmpty { loadHistory(); forget(outcome.records) }
+                if mustCheckAgain { mustCheckAgain = false; return checkRules() }
+                let next = wait ?? settle + 1
+                if outcome.isWaiting { checkRules(in: next, then: min(next * 2, 600)) } else if !outcome.unreadable.isEmpty { checkRules(in: 600, then: nil) }
+            case let .failure(error):
+                mustCheckAgain = false
+                ruleProblem = "As regras pararam: o histórico não gravou. (\(error))"
+                checkRules(in: 600, then: nil)
+            }
+        }
+    }
+
+    private func checkRules(in seconds: TimeInterval, then wait: TimeInterval?) {
+        ruleTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.checkRules(wait: wait) }
+        }
+    }
+
+    /// Tira das telas o que a regra acabou de mover, sem refazer a análise nem mexer no que a pessoa marcou.
+    private func forget(_ records: [ChangeRecord]) {
+        let gone = Set(records.flatMap(\.items).filter { $0.status == .done }.map(\.source))
+        groups = groups.mapValues { $0.compactMap { $0.without(gone) } }
+        suggestions = suggestions.compactMap { $0.without(gone) }
     }
 
     // MARK: Finder e Ajustes

@@ -1,6 +1,6 @@
 # Arquitetura
 
-A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. O índice em SQLite, o FSEvents e as sugestões automáticas da IA ainda são proposta.
+A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. As regras automáticas também. O índice em SQLite, o FSEvents e as sugestões automáticas da IA ainda são proposta.
 
 ## Partes
 
@@ -38,6 +38,15 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - Tag é somada às que o item já tem, no atributo `_kMDItemUserTags`, que o Finder e o Spotlight leem. Reverter tira só a que o app colocou, mesmo se o app já mudou o arquivo de pasta.
 - Tags mudadas no Finder são relidas quando a janela volta para a frente e, com a tela de Tags aberta, a cada 5 segundos. Não refaz a análise do disco.
 - Reverter confere se é o mesmo arquivo e devolve ao lugar. Só apaga pastas que o próprio app criou e que estejam vazias.
+
+## Regras automáticas
+
+- `AutoRule` guarda o lugar, os tipos e a hora da aprovação, no mesmo SQLite do histórico. Só a tela de aprovação grava; a IA e o MCP não têm caminho até aqui.
+- Novo é o que entrou na pasta depois da aprovação, pela data em que o item foi adicionado, não pela data do arquivo.
+- `FolderWatcher` recebe um aviso do sistema quando algo entra ou sai da pasta. Olha só a pasta, sem as subpastas, por isso não usa FSEvents.
+- O arquivo só é movido depois de 1 minuto sem mudar, com conteúdo, sem pedaço de download ao lado e sem outro programa com ele aberto.
+- O app relê a regra logo antes de mover: desligar ou pausar vale na hora.
+- Arquivo que o app já moveu uma vez não é movido de novo pela regra. O que a regra tentou e não conseguiu fica no histórico, com o motivo.
 
 ## MCP
 
