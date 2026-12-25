@@ -24,15 +24,19 @@ public enum LooseFileSorter {
         name.hasPrefix(".") || ["crdownload", "download", "part", "partial", "tmp"].contains((name as NSString).pathExtension.lowercased())
     }
 
+    /// sem acento e em minúsculas, para comparar
+    static func plain(_ name: String) -> String { name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_BR")).lowercased() }
+
+    /// alguma palavra começa assim
+    static func has(_ plain: String, _ words: [String]) -> Bool { words.contains { plain.range(of: "(^|[^a-z])\($0)", options: .regularExpression) != nil } }
+
     public static func target(_ name: String) -> (place: String, folder: String)? {
-        let plain = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_BR")).lowercased()
-        func has(_ words: [String]) -> Bool {
-            words.contains { word in plain.range(of: "(^|[^a-z])\(word)", options: .regularExpression) != nil }
-        }
+        let plain = plain(name)
+        func has(_ words: [String]) -> Bool { Self.has(plain, words) }
         let isClass = has(["aula", "prova", "exercicio", "faculdade", "disciplina", "apostila", "semestre", "tcc", "lista de ex"])
         switch kind(name) {
         case .pdf, .sheet, .text:
-            if has(["nota fiscal", "nf-?e", "danfe", "recibo", "comprovante", "boleto", "fatura", "pix"]) { return ("Documentos", "Recibos") }
+            if has(["nota fiscal", "nf-?e", "danfe", "recibo", "comprovante", "boleto", "fatura", "pix", "pagamento", "holerite", "extrato"]) { return ("Documentos", "Recibos") }
             if isClass { return ("Documentos", "Faculdade") }
             if has(["contrato", "proposta", "orcamento", "relatorio", "cliente", "reuniao", "ata "]) { return ("Documentos", "Trabalho") }
             return ("Documentos", kind(name).rawValue)

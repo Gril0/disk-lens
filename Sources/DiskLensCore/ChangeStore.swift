@@ -19,6 +19,10 @@ public final class ChangeStore: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS item (change TEXT NOT NULL REFERENCES change(id), position INTEGER NOT NULL, source TEXT NOT NULL, bytes INTEGER NOT NULL,
         result TEXT, file TEXT NOT NULL DEFAULT '0', status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', PRIMARY KEY (change, position)) WITHOUT ROWID
         """)
+        // coluna que veio com as tags; os históricos antigos ganham na primeira abertura
+        var hasTag = false
+        try query("PRAGMA table_info(item)") { if text($0, 1) == "tag" { hasTag = true } }
+        if !hasTag { try run("ALTER TABLE item ADD COLUMN tag TEXT") }
         try recover()
     }
 
@@ -30,7 +34,7 @@ public final class ChangeStore: @unchecked Sendable {
             do {
                 try run("INSERT INTO change (id, kind, title, date, author) VALUES (?, ?, ?, ?, ?)", [record.id, record.kind.rawValue, record.title, record.date.timeIntervalSince1970, record.author.rawValue])
                 for item in record.items {
-                    try run("INSERT INTO item (change, position, source, bytes, status) VALUES (?, ?, ?, ?, ?)", [record.id, item.position, item.source, item.bytes, item.status.rawValue])
+                    try run("INSERT INTO item (change, position, source, bytes, status, tag) VALUES (?, ?, ?, ?, ?, ?)", [record.id, item.position, item.source, item.bytes, item.status.rawValue, item.tag])
                 }
                 try run("COMMIT")
             } catch { try? run("ROLLBACK"); throw error }
@@ -52,8 +56,9 @@ public final class ChangeStore: @unchecked Sendable {
     public func records() throws -> [ChangeRecord] {
         try lock.withLock {
             var items: [String: [ChangeRecord.Item]] = [:]
-            try query("SELECT change, position, source, bytes, result, file, status, note FROM item ORDER BY change, position") { row in
+            try query("SELECT change, position, source, bytes, result, file, status, note, tag FROM item ORDER BY change, position") { row in
                 items[text(row, 0), default: []].append(.init(position: Int(sqlite3_column_int64(row, 1)), source: text(row, 2), bytes: sqlite3_column_int64(row, 3),
+                                                             tag: sqlite3_column_type(row, 8) == SQLITE_NULL ? nil : text(row, 8),
                                                              result: sqlite3_column_type(row, 4) == SQLITE_NULL ? nil : text(row, 4), file: UInt64(text(row, 5)) ?? 0,
                                                              status: .init(rawValue: text(row, 6)) ?? .skipped, note: text(row, 7)))
             }
@@ -72,7 +77,8 @@ public final class ChangeStore: @unchecked Sendable {
     private func recover() throws {
         for record in try records() {
             for var item in record.items where item.status == .pending {
-                if let place = item.result, item.file != 0, SafetyGuard.facts(place)?.1.file == item.file {
+                let isInPlace = item.result.map { item.file != 0 && SafetyGuard.facts($0)?.1.file == item.file } ?? false
+                if isInPlace, item.tag.map({ FinderTag.has(item.source, $0) }) ?? true {
                     item.status = .done
                 } else {
                     item.status = .skipped

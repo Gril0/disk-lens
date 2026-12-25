@@ -1,6 +1,6 @@
 # Arquitetura
 
-A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. O índice em SQLite, o FSEvents, as tags e as sugestões automáticas da IA ainda são proposta.
+A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter também. O índice em SQLite, o FSEvents e as sugestões automáticas da IA ainda são proposta.
 
 ## Partes
 
@@ -35,6 +35,7 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - `SafetyGuard` confere cada item logo antes de mexer: dentro da pasta pessoal, sem atalho no caminho, sem ter mudado desde a análise, fora de pastas de apps e do sistema. Da Biblioteca, só saem caches de apps fechados que não são da Apple.
 - Mover usa `renamex_np` com `RENAME_EXCL`: nunca sobrescreve. Se o nome já existe, vira "nota 2.pdf".
 - O registro é gravado antes da mudança, em SQLite. Se o app parar no meio, ao abrir ele olha o disco e acerta o registro.
+- Tag é somada às que o item já tem, no atributo `_kMDItemUserTags`, que o Finder e o Spotlight leem. Reverter tira só a que o app colocou, mesmo se o app já mudou o arquivo de pasta.
 - Reverter confere se é o mesmo arquivo e devolve ao lugar. Só apaga pastas que o próprio app criou e que estejam vazias.
 
 ## MCP

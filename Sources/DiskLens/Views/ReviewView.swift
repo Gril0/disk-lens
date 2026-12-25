@@ -41,7 +41,7 @@ struct ReviewView: View {
                 HStack(alignment: .top, spacing: 20) {
                     VStack(spacing: 12) {
                         ForEach($model.suggestions) { $item in
-                            if !model.isCovered(item) { Toggle(isOn: $item.isOn) {
+                            if !model.isCovered(item) { HStack(spacing: 10) { Toggle(isOn: $item.isOn) {
                                 HStack(spacing: 14) {
                                     Tile(symbol: item.kind.look.symbol, hue: item.kind.look.hue, size: 38)
                                     VStack(alignment: .leading, spacing: 2) { Text(item.title).font(.system(size: 15, weight: .semibold)); Text(item.reason).detail() }
@@ -53,7 +53,8 @@ struct ReviewView: View {
                                 }
                                 .padding(.leading, 8).contentShape(.rect)
                             }
-                            .toggleStyle(CheckRow()).contextMenu { if !item.paths.isEmpty { Button("Mostrar no Finder") { AppModel.reveal(item.paths) } } }.padding(.horizontal, 18).frame(minHeight: 82)
+                            .toggleStyle(CheckRow())
+                            if item.kind == .tag { RenameTagButton(suggestion: item) } }.contextMenu { if !item.paths.isEmpty { Button("Mostrar no Finder") { AppModel.reveal(item.paths) } } }.padding(.horizontal, 18).frame(minHeight: 82)
                             .background(Theme.card, in: .rect(cornerRadius: 18, style: .continuous)).opacity(item.isOn ? 1 : 0.7) }
                         }
                     }
@@ -63,6 +64,7 @@ struct ReviewView: View {
                             Text(ByteText.size(chosen.filter { $0.kind == .trash }.reduce(0) { $0 + $1.bytes })).title(38)
                         }
                         line("Arquivos para mover", chosen.filter { $0.kind == .move }.reduce(0) { $0 + $1.count })
+                        line("Itens com tag nova", chosen.filter { $0.kind == .tag }.reduce(0) { $0 + $1.count })
                         Button(chosen.isEmpty ? "Marque o que quer mudar" : chosen.count == 1 ? "Conferir e aprovar 1" : "Conferir e aprovar \(chosen.count)") { model.prepareApproval() }
                             .buttonStyle(Pill(height: 48, wide: true)).disabled(chosen.isEmpty || model.working != nil)
                         Button("Mostrar os marcados no Finder") { AppModel.reveal(chosen.flatMap(\.paths)) }

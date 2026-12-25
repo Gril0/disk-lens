@@ -34,6 +34,8 @@ struct ApprovalView: View {
         let moves = preview.steps.filter { $0.suggestion.kind == .move }.reduce(0) { $0 + $1.allowed.count }
         var parts: [String] = []
         if moves > 0 { parts.append("\(ByteText.count(moves)) para mover") }
+        let tags = preview.steps.filter { $0.suggestion.kind == .tag }.reduce(0) { $0 + $1.allowed.count }
+        if tags > 0 { parts.append("\(ByteText.count(tags)) com tag nova") }
         if preview.trashBytes > 0 { parts.append("\(ByteText.size(preview.trashBytes)) para a Lixeira") }
         return parts.isEmpty ? "Nada pode ser mudado agora" : parts.joined(separator: ", ")
     }
@@ -45,14 +47,14 @@ struct ApprovalView: View {
                 Tile(symbol: look.symbol, hue: look.hue, size: 34)
                 Text(step.suggestion.title).font(.system(size: 15, weight: .bold))
                 Spacer()
-                Text(step.suggestion.kind == .trash ? ByteText.size(step.bytes) : "\(ByteText.count(step.allowed.count)) arquivos").font(.system(size: 14, weight: .bold))
+                Text(step.suggestion.kind == .trash ? ByteText.size(step.bytes) : ByteText.count(step.allowed.count, step.suggestion.kind == .tag ? "item" : "arquivo", step.suggestion.kind == .tag ? "itens" : "arquivos")).font(.system(size: 14, weight: .bold))
                 Badge(text: step.suggestion.kind.title, background: look.soft, color: look.text)
             }
             if let warning = step.warning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.orangeText).fixedSize(horizontal: false, vertical: true)
             }
             ItemLines(lines: step.allowed.map { change in
-                (change.source.short, change.folder.map { "vai para \($0.short)" } ?? ByteText.size(change.bytes))
+                (change.source.short, change.tag.map { "recebe a tag \($0)" } ?? change.folder.map { "vai para \($0.short)" } ?? ByteText.size(change.bytes))
             }, limit: 6)
             if !step.blocked.isEmpty {
                 Text("Vão ficar como estão").font(.system(size: 13, weight: .bold)).padding(.top, 2)

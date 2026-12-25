@@ -126,20 +126,28 @@ enum DevTools {
             do {
                 for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore())
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore(), defaults: UserDefaults(suiteName: "disk-lens-dev")!)
                 await scan(model)
                 check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
                 check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
                 if let installers = model.groups["Downloads"]?.first(where: { $0.name == "Instaladores" }) { model.decide("Downloads", installers.id, .trash) }
                 model.reviewOrganize("Downloads")
                 check("Organizar leva mover e Lixeira para Revisar", Set(model.chosen.map(\.kind)) == [.move, .trash])
+                if let item = model.suggestions.first(where: { $0.id == "tag-Faculdade" }) {
+                    if let photos { try manager.createDirectory(at: photos, withIntermediateDirectories: true); await save(TagNamesView(suggestion: item).environment(model), CGSize(width: 520, height: 330), false, photos, "renomear") }
+                    model.renameTag(item, to: "Escola Azul", own: [:], always: true)
+                }
+                check("sugestão renomeada, sem marcar nem criar nada", model.suggestions.contains { $0.title == "Tag Escola Azul" && !$0.isOn } && !model.suggestions.contains { $0.title == "Tag Faculdade" } && FinderTag.read(home + "/Downloads/Prova de cálculo.pdf").isEmpty)
+                check("o nome fica guardado e aparece na lista", model.tagPreferences.name(for: "Faculdade") == "Escola Azul" && model.tagNames.contains("Escola Azul") && !model.tagNames.contains("Faculdade"))
+                if let index = model.suggestions.firstIndex(where: { $0.id == "tag-Recibos" }) { model.suggestions[index].isOn = true }
+                check("sugeriu a tag Recibos para a nota fiscal", model.chosen.first { $0.kind == .tag }?.paths == [home + "/Downloads/Nota fiscal.pdf"])
                 // um arquivo muda entre a análise e a aprovação
                 try manager.setAttributes([.modificationDate: Date.now.addingTimeInterval(900)], ofItemAtPath: home + "/Downloads/musica.mp3")
-                check("instaladores aparecem uma vez só, e só eles contam para a Lixeira", model.shownSuggestions == 2 && model.chosen.filter { $0.kind == .trash }.flatMap(\.paths).count == 1)
+                check("instaladores aparecem uma vez só, e só eles contam para a Lixeira", model.suggestions.filter { $0.kind == .trash && !model.isCovered($0) }.count == 1 && model.chosen.filter { $0.kind == .trash }.flatMap(\.paths).count == 1)
                 model.prepareApproval()
                 while model.preview == nil { try await Task.sleep(for: .milliseconds(30)) }
                 let preview = model.preview!
-                check("a conferência separa o que mudou", preview.count == 4 && preview.steps.flatMap(\.blocked).map(\.reason) == ["Mudou depois da análise"])
+                check("a conferência separa o que mudou", preview.count == 5 && preview.steps.flatMap(\.blocked).map(\.reason) == ["Mudou depois da análise"])
                 check("conferir não mexe em nada", files.allSatisfy(exists))
                 if let photos {
                     try manager.createDirectory(at: photos, withIntermediateDirectories: true)
@@ -150,16 +158,28 @@ enum DevTools {
                 while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
                 check("arquivos no lugar novo", exists("Documents/Faculdade/Prova de cálculo.pdf") && exists("Documents/Recibos/Nota fiscal.pdf") && exists("Movies/Aulas/aula.mp4"))
                 check("o que mudou ficou onde estava, o instalador saiu", exists("Downloads/musica.mp3") && !exists("Downloads/app.dmg"))
-                check("dois registros no histórico, na tela de Histórico", model.history.count == 2 && model.screen == .history)
+                check("a tag foi junto com o arquivo", FinderTag.read(home + "/Documents/Recibos/Nota fiscal.pdf") == ["Recibos"] && model.tagged.contains { $0.name == "Nota fiscal.pdf" })
+                check("três registros no histórico, na tela de Histórico", model.history.count == 3 && model.screen == .history)
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), false, photos, "fluxo-historico") }
                 for record in model.history {
                     model.undo(record.id)
                     while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
                 }
+                check("reverter tirou a tag", FinderTag.read(home + "/Downloads/Nota fiscal.pdf").isEmpty && model.tagged.allSatisfy { !$0.path.hasPrefix(home) })
+                await model.addTag("Aulas", to: home + "/Documents/GitHub")
+                check("tag criada em Explorar aparece na hora, sem nova análise", model.report?.places.first { $0.name == "Documentos" }?.folders.first { $0.name == "GitHub" }?.tags == ["Aulas"] && model.tagNames.first == "Aulas")
+                await model.addTag("aulas", to: home + "/Documents/GitHub")
+                check("tag repetida é recusada com aviso", model.alert != nil && FinderTag.read(home + "/Documents/GitHub") == ["Aulas"])
+                model.alert = nil
+                if let photos {
+                    model.place = "Documentos"
+                    for (screen, name) in [(Screen.tags, "tags"), (.explore, "explorar"), (.review, "revisar-tags")] { model.screen = screen; await save(Shell().environment(model), CGSize(width: 1280, height: 860), screen == .explore, photos, "fluxo-\(name)") }
+                }
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
             } catch { check("erro: \(error)", false) }
             try? manager.removeItem(atPath: base)
+            UserDefaults(suiteName: "disk-lens-dev")?.removePersistentDomain(forName: "disk-lens-dev")
             exit(0)
         }
     }

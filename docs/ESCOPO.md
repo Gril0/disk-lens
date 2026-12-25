@@ -37,6 +37,7 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 ## Tags
 
 - Tag do Finder é para assunto, como Faculdade ou Trabalho. Tipo e origem são filtros do app.
+- A pessoa troca o nome de uma tag sugerida antes de criar, para um item, para todos ou sempre. O app aprende e usa os nomes dela, como o da empresa ou da escola.
 - A tela de Tags junta tudo de um assunto, mesmo em lugares diferentes.
 - Um projeto de código conta como um item só; os arquivos de dentro não recebem tag.
 

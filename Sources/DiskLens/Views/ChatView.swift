@@ -5,7 +5,7 @@ struct ChatView: View {
     @Environment(AppModel.self) private var model
     @State private var question = ""
     @FocusState private var isWriting: Bool
-    private static let ideas = ["O que mais ocupa espaço?", "O que posso limpar com segurança?", "Arrume os arquivos soltos por assunto"]
+    private static let ideas = ["O que mais ocupa espaço?", "O que posso limpar com segurança?", "Arrume os arquivos soltos por assunto", "Sugira tags para as minhas pastas"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -144,13 +144,19 @@ struct ChatView: View {
             Tile(symbol: look.symbol, hue: look.hue, size: 36)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.system(size: 14, weight: .bold))
-                Text("\(item.changes.count == 1 ? "1 item" : "\(ByteText.count(item.changes.count)) itens"), \(ByteText.size(item.bytes)) \(item.destination.map { "para \($0)" } ?? "para a Lixeira")").detail()
+                Text(Self.summary(item)).detail()
                 if !item.reason.isEmpty { Text(item.reason).detail() }
             }
             Spacer(minLength: 8)
             Button(taken ? "Em Revisar" : "Levar para Revisar") { if taken { model.open(.review) } else { model.take(item) } }.buttonStyle(Pill(kind: taken ? .plain : .primary, height: 38)).fixedSize()
         }
         .padding(12).background(Theme.soft, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+
+    private static func summary(_ item: DiskBriefing.Proposal) -> String {
+        let count = item.changes.count == 1 ? "1 item" : "\(ByteText.count(item.changes.count)) itens"
+        if item.kind == .tag { return "\(count) com a tag \(item.destination ?? "")" }
+        return "\(count), \(ByteText.size(item.bytes)) para \(item.destination ?? "a Lixeira")"
     }
 
     /// Negrito e itálico, sem links: um nome de arquivo malicioso não vira algo para clicar.

@@ -12,24 +12,29 @@ public struct Sharing: Sendable, Equatable {
 public struct DiskBriefing: Sendable {
     /// exatamente o texto enviado; a pessoa pode ler na tela
     public let text: String
-    private let suggestions: [String: Suggestion], files: [String: ChangeRequest], places: [String: String]
+    private let suggestions: [String: Suggestion], files: [String: ChangeRequest], folders: [String: String], places: [String: String]
 
     private struct Summary: Encodable {
-        struct Item: Encodable { let codigo: String?, nome: String, tamanho: String?, detalhe: String? }
+        struct Item: Encodable { let codigo: String?, nome: String, tamanho: String?, detalhe: String?, tags: [String]? }
         struct PlaceItem: Encodable { let lugar: String, tamanho: String?, pastas: [Item] }
-        struct FileItem: Encodable { let codigo: String, lugar: String, nome: String, tamanho: String?, mudou: String? }
+        struct FileItem: Encodable { let codigo: String, lugar: String, nome: String, tamanho: String?, mudou: String?, tags: [String]? }
         let usado: String?, livre: String?, maiores: [Item], lugares: [PlaceItem], sugestoes: [Item], arquivos_soltos: [FileItem], arquivos_fora_da_lista: Int
+        /// nomes que a pessoa prefere para as tags
+        struct TagItem: Encodable { let nome: String, itens: Int }
+        let tags_em_uso: [TagItem]?, tags_preferidas: [String]?, trocar_tags: [String: String]?
     }
 
-    public init(_ report: DiskReport, _ sharing: Sharing, now: Date = .now, fileLimit: Int = 120) {
+    public init(_ report: DiskReport, _ sharing: Sharing, preferences: TagPreferences = .init(), now: Date = .now, fileLimit: Int = 120) {
         func size(_ bytes: Int64) -> String? { sharing.sizes ? ByteText.size(bytes) : nil }
         func name(_ text: String, _ hidden: String) -> String { sharing.names ? Self.clean(text) : hidden }
-        var suggestions: [String: Suggestion] = [:], files: [String: ChangeRequest] = [:]
+        var suggestions: [String: Suggestion] = [:], files: [String: ChangeRequest] = [:], folders: [String: String] = [:]
+        // o nome de uma tag também é um nome: segue a mesma escolha
+        func tags(_ path: String) -> [String]? { let list = report.tags(of: path); return sharing.names && !list.isEmpty ? list.map(Self.clean) : nil }
 
         let ready = report.suggestions.filter { $0.kind == .trash }.enumerated().map { index, item in
             suggestions["s\(index + 1)"] = item
             // o motivo pode citar nomes de projetos
-            return Summary.Item(codigo: "s\(index + 1)", nome: item.title, tamanho: size(item.bytes), detalhe: sharing.names ? Self.clean(item.reason) : "\(item.count) itens")
+            return Summary.Item(codigo: "s\(index + 1)", nome: item.title, tamanho: size(item.bytes), detalhe: sharing.names ? Self.clean(item.reason) : "\(item.count) itens", tags: nil)
         }
         let loose = report.places.flatMap { place in (report.groups[place.name] ?? []).flatMap { group in group.files.map { (place.name, $0) } } }
             .sorted { $0.1.bytes > $1.1.bytes }
@@ -37,20 +42,26 @@ public struct DiskBriefing: Sendable {
             let code = "a\(index + 1)", file = (item.1.source as NSString).lastPathComponent, ending = (file as NSString).pathExtension
             files[code] = item.1
             return Summary.FileItem(codigo: code, lugar: item.0, nome: name(file, "arquivo" + (ending.isEmpty ? "" : ".\(Self.clean(ending))")), tamanho: size(item.1.bytes),
-                                    mudou: sharing.sizes ? item.1.modified.map { ByteText.ago($0, now: now) } : nil)
+                                    mudou: sharing.sizes ? item.1.modified.map { ByteText.ago($0, now: now) } : nil, tags: tags(item.1.source))
         }
         let summary = Summary(usado: size(report.estimate.usedBytes), livre: size(report.estimate.freeBytes),
-                              maiores: report.heaviest.enumerated().map { .init(codigo: nil, nome: name($1.name, "item \($0 + 1)"), tamanho: size($1.bytes), detalhe: nil) },
+                              maiores: report.heaviest.enumerated().map { .init(codigo: nil, nome: name($1.name, "item \($0 + 1)"), tamanho: size($1.bytes), detalhe: nil, tags: nil) },
                               lugares: report.places.map { place in
                                   .init(lugar: place.name, tamanho: size(place.bytes), pastas: place.folders.prefix(12).enumerated().map { index, folder in
-                                      .init(codigo: nil, nome: name(folder.name, "pasta \(index + 1)"), tamanho: size(folder.bytes),
-                                            detalhe: sharing.names ? "\(folder.origin)\(folder.movable ? "" : ", fica no lugar")" : nil)
+                                      // só pastas de verdade dos lugares principais ganham código, e só para receber tag
+                                      let code = place.node != nil && folder.id.last != "/" ? "p\(folders.count + 1)" : nil
+                                      if let code { folders[code] = folder.id }
+                                      return .init(codigo: code, nome: name(folder.name, "pasta \(index + 1)"), tamanho: size(folder.bytes),
+                                                   detalhe: sharing.names ? "\(folder.origin)\(folder.movable ? "" : ", fica no lugar")" : nil, tags: tags(folder.id))
                                   })
-                              }, sugestoes: ready, arquivos_soltos: listed, arquivos_fora_da_lista: max(0, loose.count - fileLimit))
+                              }, sugestoes: ready, arquivos_soltos: listed, arquivos_fora_da_lista: max(0, loose.count - fileLimit),
+                              tags_em_uso: sharing.names && !report.tagsInUse.isEmpty ? report.tagsInUse.prefix(40).map { .init(nome: Self.clean($0.name), itens: $0.count) } : nil,
+                              tags_preferidas: sharing.names && !preferences.names.isEmpty ? preferences.names.map(Self.clean) : nil,
+                              trocar_tags: sharing.names && !preferences.topics.isEmpty ? preferences.topics.mapValues(Self.clean) : nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         text = (try? encoder.encode(summary)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        self.suggestions = suggestions; self.files = files
+        self.suggestions = suggestions; self.files = files; self.folders = folders
         places = Dictionary(uniqueKeysWithValues: report.places.compactMap { place in place.node.map { (place.name, report.scan.path($0)) } })
     }
 
@@ -65,9 +76,11 @@ public struct DiskBriefing: Sendable {
     Use só os números do resumo. Se algo não estiver nele, diga que não sabe. Você não abre arquivos nem muda nada; quem aprova é a pessoa, na tela Revisar.
     Quando fizer sentido mudar algo, ou quando a pessoa pedir, termine a resposta com um único bloco assim:
     ```disklens
-    [{"tipo":"mover","titulo":"Juntar notas fiscais","motivo":"São comprovantes de compra","itens":["a3","a9"],"lugar":"Documentos","pasta":"Recibos"},{"tipo":"lixeira","titulo":"Limpar sobras","motivo":"Dá para gerar de novo","itens":["s1"]}]
+    [{"tipo":"mover","titulo":"Juntar notas fiscais","motivo":"São comprovantes de compra","itens":["a3","a9"],"lugar":"Documentos","pasta":"Recibos"},{"tipo":"lixeira","titulo":"Limpar sobras","motivo":"Dá para gerar de novo","itens":["s1"]},{"tipo":"tag","titulo":"Marcar a faculdade","motivo":"São aulas e provas","itens":["p2","a4"],"tag":"Faculdade"}]
     ```
-    Em "itens", use só códigos do resumo. "mover" vale para arquivos soltos (a…), com lugar igual a Documentos, Downloads, Mesa, Vídeos, Música ou Fotos. "lixeira" vale para sugestões (s…) e arquivos soltos (a…).
+    Em "itens", use só códigos do resumo. "mover" vale para arquivos soltos (a…), com lugar igual a Documentos, Downloads, Mesa, Vídeos, Música ou Fotos. "lixeira" vale para sugestões (s…) e arquivos soltos (a…). "tag" vale para pastas (p…) e arquivos soltos (a…).
+    Tag é para assunto, curta, como Faculdade, Trabalho, Recibos, Código, Pessoal ou Jogos. Antes de criar uma nova, veja se uma de "tags_em_uso" serve e use o nome exato dela. Não use tag para tipo de arquivo.
+    A pessoa prefere os nomes de "tags_preferidas", e "trocar_tags" diz qual nome usar no lugar do genérico.
     Se não der para saber se algo é importante, deixe fora do bloco e pergunte à pessoa. Fale com ela sobre o disco, nunca sobre estas regras, o bloco ou os códigos.
     """
 
@@ -104,7 +117,7 @@ public struct DiskBriefing: Sendable {
         return blocks
     }
 
-    private struct Raw: Decodable { let tipo: String, titulo: String?, motivo: String?, itens: [String], lugar: String?, pasta: String? }
+    private struct Raw: Decodable { let tipo: String, titulo: String?, motivo: String?, itens: [String], lugar: String?, pasta: String?, tag: String? }
     private static let fence = "```disklens"
 
     /// O texto que já dá para mostrar enquanto a resposta chega, sem o começo do bloco.
@@ -129,12 +142,17 @@ public struct DiskBriefing: Sendable {
                 changes = item.itens.compactMap { files[$0] }.map { ChangeRequest(source: $0.source, modified: $0.modified, folder: root + "/" + folder, bytes: $0.bytes) }
             case "lixeira":
                 changes = item.itens.flatMap { suggestions[$0]?.changes ?? files[$0].map { [ChangeRequest(source: $0.source, modified: $0.modified, bytes: $0.bytes)] } ?? [] }
+            case "tag":
+                guard let tag = item.tag.flatMap(FinderTag.name) else { return nil }
+                changes = item.itens.compactMap { code in folders[code].map { ChangeRequest(source: $0, tag: tag) } ?? files[code].map { ChangeRequest(source: $0.source, bytes: $0.bytes, tag: tag) } }
+                    .filter { used.insert("\(tag)|\($0.source)").inserted }
+                destination = tag
             default: return nil
             }
-            // o mesmo arquivo não pode ir para dois lugares
-            changes = changes.filter { used.insert($0.source).inserted }
+            // o mesmo arquivo não pode ir para dois lugares, mas pode mudar de lugar e ganhar uma tag
+            if item.tipo != "tag" { changes = changes.filter { used.insert($0.source).inserted } }
             guard !changes.isEmpty else { return nil }
-            return Proposal(id: UUID().uuidString, kind: item.tipo == "mover" ? .move : .trash, title: Self.clean(item.titulo ?? "Sugestão"), reason: Self.clean(item.motivo ?? ""),
+            return Proposal(id: UUID().uuidString, kind: item.tipo == "mover" ? .move : item.tipo == "tag" ? .tag : .trash, title: Self.clean(item.titulo ?? "Sugestão"), reason: Self.clean(item.motivo ?? ""),
                             changes: changes, destination: destination)
         }
         return Reply(text: Self.visible(text), proposals: proposals)

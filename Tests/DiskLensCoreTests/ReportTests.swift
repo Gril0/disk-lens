@@ -64,6 +64,57 @@ private func report(_ folder: URL, now: Date = .now, tags: [String: [String]] = 
     }
 }
 
+@Suite struct SugestoesDeTag {
+    @Test func porAssuntoSemRepetirAsQueJaTem() throws {
+        try withTree { folder in
+            try write(folder, "ana/Documents/GitHub/site/.git/HEAD"); try write(folder, "ana/Documents/Faculdade/a"); try write(folder, "ana/Documents/Relatório do cliente/a"); try write(folder, "ana/Documents/Coisas/a")
+            try write(folder, "ana/Downloads/Nota fiscal.pdf"); try write(folder, "ana/Downloads/foto.png")
+            let result = report(folder, tags: ["/ana/Documents/Faculdade": ["faculdade"]])
+            let found = Dictionary(uniqueKeysWithValues: result.suggestions.filter { $0.kind == .tag }.map { ($0.title, $0.changes.map(\.source)) })
+            #expect(found == ["Tag Código": ["/ana/Documents/GitHub"], "Tag Trabalho": ["/ana/Documents/Relatório do cliente"], "Tag Recibos": ["/ana/Downloads/Nota fiscal.pdf"]])
+        }
+    }
+
+    @Test func aprendeONomePreferido() throws {
+        try withTree { folder in
+            try write(folder, "ana/Documents/Relatório do cliente/a"); try write(folder, "ana/Documents/Contratos/a")
+            for name in ["Pagamento Escola Azul.xlsx", "Recibo do mercado.pdf", "Escola Azul - turma 2.png", "Azulejo.png"] { try write(folder, "ana/Downloads/\(name)") }
+            let result = report(folder)
+            func found(_ preferences: TagPreferences) -> [String: Set<String>] {
+                Dictionary(uniqueKeysWithValues: result.tagSuggestions(preferences).map { ($0.changes[0].tag!, Set($0.paths.map { ($0 as NSString).lastPathComponent })) })
+            }
+            var preferences = TagPreferences()
+            #expect(found(preferences) == ["Trabalho": ["Relatório do cliente", "Contratos"], "Recibos": ["Pagamento Escola Azul.xlsx", "Recibo do mercado.pdf"]])
+            preferences.rename(["/ana/Documents/Contratos", "/ana/Documents/Relatório do cliente"], to: "Acme", topic: "Trabalho", always: true)
+            preferences.rename(["/ana/Downloads/Pagamento Escola Azul.xlsx"], to: "Escola Azul", topic: "Recibos", always: false)
+            #expect(found(preferences) == ["Acme": ["Relatório do cliente", "Contratos"], "Escola Azul": ["Pagamento Escola Azul.xlsx", "Escola Azul - turma 2.png"], "Recibos": ["Recibo do mercado.pdf"]])
+            let saved = try JSONDecoder().decode(TagPreferences.self, from: JSONEncoder().encode(preferences))
+            #expect(saved == preferences)
+            preferences.rename([], to: "Trabalho", topic: "Trabalho", always: true) // volta ao genérico
+            #expect(preferences.topics.isEmpty)
+        }
+    }
+
+    @Test func renomearSeparaPorNome() {
+        let item = Suggestion.tag("Recibos", ["a", "b", "c"].map { ChangeRequest(source: "/ana/\($0)", tag: "Recibos") }, id: "ia-1", isOn: true)
+        let result = item.renamingTags(["/ana/a": "Escola", "/ana/c": "escola"])
+        #expect(result.map(\.title) == ["Tag Escola", "Tag Recibos"] && result[0].paths == ["/ana/a", "/ana/c"] && result.allSatisfy { $0.isOn && $0.id.hasPrefix("ia-1") })
+    }
+
+    @Test func pagamentoPesaMaisQueAula() {
+        #expect(TagAdvisor.file("Pagamento aulas dezembro.xlsx") == "Recibos" && TagAdvisor.file("Aula 3 de física.pdf") == "Faculdade" && TagAdvisor.file("foto.png") == nil)
+        #expect(TagAdvisor.folder("Pagamentos da faculdade", holdsCode: false) == "Recibos" && TagAdvisor.folder("Coisas", holdsCode: false) == nil)
+    }
+
+    @Test func candidatosSaoPastasESoltosDosLugares() throws {
+        try withTree { folder in
+            try write(folder, "ana/Documents/A/B/c"); try write(folder, "ana/Downloads/x.pdf"); try write(folder, "ana/Library/y")
+            let scan = DiskScanner(root: folder.path, looseFolders: DiskReport.looseFolders(home: "/ana")).run()
+            #expect(Set(DiskReport.tagCandidates(scan, home: "/ana")) == ["/ana/Documents/A", "/ana/Downloads/x.pdf"])
+        }
+    }
+}
+
 @Test func nomesDeNuvemSemMostrarAConta() {
     #expect(FolderKnowledge.cloudName("GoogleDrive-ana@exemplo.com") == "Google Drive")
     #expect(FolderKnowledge.cloudName("com~apple~CloudDocs") == "iCloud Drive")

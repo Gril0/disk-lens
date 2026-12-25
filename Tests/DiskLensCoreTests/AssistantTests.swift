@@ -28,6 +28,28 @@ private func block(_ json: String) -> String { "Achei isto.\n```disklens\n\(json
         }
     }
 
+    @Test func tagsQueJaExistemVaoNoResumo() throws {
+        try withTree { folder in
+            try write(folder, "ana/Documents/a/b/fundo.txt")
+            let scan = DiskScanner(root: folder.path).run()
+            let report = DiskReport(scan: scan, estimate: .init(totalBytes: 9, freeBytes: 1, items: 1), home: "/ana",
+                                    tags: ["/ana/Documents/a/b/fundo.txt": ["Escola Azul"], "/ana/Documents/a": ["escola azul", "Casa"]]) // uma delas em um item fora da lista
+            #expect(report.tagsInUse.map(\.count) == [2, 1])
+            #expect(DiskBriefing(report, Sharing(names: true, sizes: true)).text.contains(#""tags_em_uso":[{"itens":2,"nome":"escola azul"},{"itens":1,"nome":"Casa"}]"#))
+            #expect(!DiskBriefing(report, Sharing(names: false, sizes: true)).text.lowercased().contains("escola azul"))
+        }
+    }
+
+    @Test func nomesPreferidosSeguemAEscolha() throws {
+        try withTree { folder in
+            try write(folder, "ana/Documents/a/b")
+            let scan = DiskScanner(root: folder.path).run(), report = DiskReport(scan: scan, estimate: .init(totalBytes: 9, freeBytes: 1, items: 1), home: "/ana")
+            var preferences = TagPreferences(); preferences.rename([], to: "Acme", topic: "Trabalho", always: true)
+            #expect(DiskBriefing(report, Sharing(names: true, sizes: true), preferences: preferences).text.contains("Acme"))
+            #expect(!DiskBriefing(report, Sharing(names: false, sizes: true), preferences: preferences).text.contains("Acme"))
+        }
+    }
+
     @Test func tamanhosDesligadosNaoSaem() throws {
         try briefing(["ana/Downloads/nota.pdf"], sizes: false) { briefing, _ in
             #expect(!briefing.text.contains(" MB") && !briefing.text.contains(" KB") && !briefing.text.contains("hoje") && briefing.text.contains("nota.pdf"))
@@ -60,6 +82,15 @@ private func block(_ json: String) -> String { "Achei isto.\n```disklens\n\(json
         try briefing(["ana/Downloads/app.dmg"]) { briefing, _ in
             let reply = briefing.read(block(#"[{"tipo":"lixeira","itens":["s1","/ana/Documents","Documentos"]}]"#))
             #expect(reply.proposals.first?.changes.isEmpty == false && reply.proposals.first?.changes.allSatisfy { $0.source != "/ana/Documents" } == true)
+        }
+    }
+
+    @Test func tagEmPastaEArquivoDaLista() throws {
+        try briefing(["ana/Downloads/nota.pdf", "ana/Documents/Aulas/a"]) { briefing, _ in
+            let reply = briefing.read(block(#"[{"tipo":"mover","itens":["a1"],"lugar":"Documentos","pasta":"Recibos"},{"tipo":"tag","itens":["a1","p1","p2","p99","s1"],"tag":"Faculdade"},{"tipo":"tag","itens":["p1"],"tag":"a\nb/muito longo demais para ser uma tag de verdade"},{"tipo":"tag","itens":["p1"]}]"#))
+            #expect(reply.proposals.count == 2)
+            let tag = try #require(reply.proposals.last)
+            #expect(tag.kind == .tag && tag.changes.allSatisfy { $0.tag == "Faculdade" && $0.folder == nil } && Set(tag.changes.map(\.source)) == ["/ana/Downloads/nota.pdf", "/ana/Documents/Aulas", "/ana/Documents/GitHub"])
         }
     }
 

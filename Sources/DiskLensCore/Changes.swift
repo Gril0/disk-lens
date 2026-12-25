@@ -10,9 +10,11 @@ public struct ChangeRequest: Sendable, Equatable {
     /// pasta de destino; vazio quando vai para a Lixeira
     public let folder: String?
     public let bytes: Int64
+    /// tag que o item vai receber
+    public let tag: String?
 
-    public init(source: String, modified: Int64? = nil, folder: String? = nil, bytes: Int64 = 0) {
-        self.source = source; self.modified = modified; self.folder = folder; self.bytes = bytes
+    public init(source: String, modified: Int64? = nil, folder: String? = nil, bytes: Int64 = 0, tag: String? = nil) {
+        self.source = source; self.modified = modified; self.folder = folder; self.bytes = bytes; self.tag = tag
     }
 }
 
@@ -22,6 +24,7 @@ public struct ChangeRecord: Identifiable, Sendable {
     public struct Item: Sendable, Equatable {
         public enum Status: String, Sendable { case pending, done, skipped, undone }
         public let position: Int, source: String, bytes: Int64
+        public var tag: String? = nil
         public var result: String?, file: UInt64 = 0, status: Status = .pending, note = ""
     }
 
@@ -73,6 +76,11 @@ public struct SafetyGuard: Sendable {
         guard type == S_IFREG || type == S_IFDIR else { return "É um atalho ou item especial" }
         if info.st_flags & UInt32(SF_DATALESS) != 0 { return "Está só na nuvem" }
         if info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | Int32(SF_RESTRICTED)) != 0 { return "Está bloqueado no Finder ou pelo macOS" }
+        if kind == .tag {
+            guard let tag = request.tag, FinderTag.name(tag) == tag else { return "O nome da tag não é válido" }
+            // pasta de app também pode: a tag não muda nada de lugar
+            return FinderTag.has(path, tag) ? "Já tem esta tag" : nil
+        }
         if let modified = request.modified, modified != Int64(info.st_mtimespec.tv_sec) { return "Mudou depois da análise" }
         if facts.isFolder {
             if kind == .move { return "Só arquivos soltos são movidos" }
@@ -114,7 +122,7 @@ public struct ChangeExecutor: Sendable {
     @discardableResult
     public func run(_ kind: ChangeKind, title: String, author: ChangeRecord.Author = .person, _ requests: [ChangeRequest], progress: (Int) -> Void = { _ in }) throws -> ChangeRecord {
         var record = ChangeRecord(id: UUID().uuidString, kind: kind, title: title, date: .now, author: author,
-                                  items: requests.enumerated().map { .init(position: $0, source: $1.source, bytes: $1.bytes) })
+                                  items: requests.enumerated().map { .init(position: $0, source: $1.source, bytes: $1.bytes, tag: $1.tag) })
         // o registro vem antes da mudança: se o app parar no meio, dá para saber o que aconteceu
         try store.insert(record)
         for (index, request) in requests.enumerated() {
@@ -129,7 +137,10 @@ public struct ChangeExecutor: Sendable {
                     case .trash:
                         try store.update(record.id, record.items[index])
                         record.items[index].result = try trash(request.source)
-                    case .tag: throw Failure("Tags ainda não estão prontas")
+                    case .tag:
+                        record.items[index].result = request.source
+                        try store.update(record.id, record.items[index])
+                        try FinderTag.add(request.source, request.tag!)
                     }
                     record.items[index].status = .done
                 } catch {
@@ -165,6 +176,18 @@ public struct ChangeExecutor: Sendable {
         var handled = 0
         for index in record.items.indices.reversed() where record.items[index].status == .done {
             let item = record.items[index]
+            if record.kind == .tag {
+                do {
+                    guard let tag = item.tag, let place = try current(item) else { throw Failure("O item saiu do lugar ou foi trocado") }
+                    try FinderTag.remove(place, tag)
+                    record.items[index].status = .undone
+                    record.items[index].note = ""
+                } catch { record.items[index].note = Self.message(error) }
+                try store.update(record.id, record.items[index])
+                handled += 1
+                progress(handled)
+                continue
+            }
             // o app parou no meio de uma reversão: este já tinha voltado
             if SafetyGuard.facts(item.source)?.1.file == item.file { record.items[index].status = .undone; try store.update(record.id, record.items[index]); continue }
             do {
@@ -188,6 +211,13 @@ public struct ChangeExecutor: Sendable {
         return record
     }
 
+    /// Onde o item está agora: no lugar de sempre ou onde o próprio app o colocou depois.
+    private func current(_ item: ChangeRecord.Item) throws -> String? {
+        func isSame(_ path: String) -> Bool { item.file != 0 && SafetyGuard.facts(path)?.1.file == item.file }
+        if isSame(item.source) { return item.source }
+        return try store.records().filter { $0.kind == .move }.flatMap(\.items).first { $0.file == item.file && $0.status == .done && $0.result.map(isSame) == true }?.result
+    }
+
     /// Renomeia sem nunca sobrescrever. Falso quando o destino já existe.
     private static func rename(_ from: String, _ to: String) throws -> Bool {
         if renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 { return true }
@@ -203,6 +233,7 @@ public struct ChangeExecutor: Sendable {
 
     private static func message(_ error: Error) -> String {
         if let failure = error as? Failure { return failure.text }
+        if let problem = error as? FinderTag.Problem { return [EPERM, EACCES].contains(problem.code) ? "O macOS não deixou" : problem.code == ENOTSUP ? "Este disco não aceita tags" : "Não consegui ler ou gravar as tags deste item" }
         let code = ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)?.code ?? (error as NSError).code
         return code == Int(EPERM) || code == Int(EACCES) || code == NSFileWriteNoPermissionError ? "O macOS não deixou" : error.localizedDescription
     }

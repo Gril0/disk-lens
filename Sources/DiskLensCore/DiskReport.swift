@@ -26,7 +26,7 @@ public struct DiskReport: Sendable {
     public static func looseFolders(home: String) -> Set<String> { Set(mainPlaces.map { "\(home)/\($0.folder)" }) }
 
     /// `tags`: caminho → tags do Finder. `appName`: identificador de um app → nome que a pessoa conhece.
-    public init(scan: ScanResult, estimate: VolumeEstimate, home: String, tags: [String: [String]] = [:], now: Date = .now, appName: (String) -> String? = { _ in nil }) {
+    public init(scan: ScanResult, estimate: VolumeEstimate, home: String, tags: [String: [String]] = [:], preferences: TagPreferences = .init(), now: Date = .now, appName: (String) -> String? = { _ in nil }) {
         self.scan = scan; self.estimate = estimate; self.home = home; self.tags = tags
         guard let homeNode = scan.find(home) else { return }
         let leftovers = Self.leftovers(scan, homeNode)
@@ -34,9 +34,49 @@ public struct DiskReport: Sendable {
         makePlaces(homeNode, appName)
         makeGroups(homeNode)
         makeSuggestions(homeNode, leftovers, now)
+        suggestions += tagSuggestions(preferences)
         makeHeaviest()
         makeDoubts(homeNode, now)
         makeProfiles(homeNode)
+    }
+
+    /// Itens cujas tags o app lê direto no disco: pastas e arquivos soltos dos lugares principais.
+    public static func tagCandidates(_ scan: ScanResult, home: String) -> [String] {
+        let nodes = mainPlaces.compactMap { scan.find("\(home)/\($0.folder)") }, places = Set(nodes)
+        return nodes.flatMap { scan.children($0).map { scan.path(Int($0)) } } + scan.files.filter { places.contains(Int($0.folder)) }.map { scan.path(Int($0.folder)) + "/" + $0.name }
+    }
+
+    /// Tags que já existem na pasta pessoal e em quantos itens, das mais usadas para as menos.
+    public var tagsInUse: [(name: String, count: Int)] {
+        var names: [String: (String, Int)] = [:]
+        for tag in tags.sorted(by: { $0.key < $1.key }).flatMap(\.value) { let key = tag.lowercased(); names[key] = (names[key]?.0 ?? tag, (names[key]?.1 ?? 0) + 1) }
+        return names.values.sorted { ($1.1, $0.0) < ($0.1, $1.0) }.map { (name: $0.0, count: $0.1) }
+    }
+
+    public func tags(of path: String) -> [String] { tags[path] ?? [] }
+
+    public func tagSuggestions(_ preferences: TagPreferences) -> [Suggestion] {
+        var found: [String: (changes: [ChangeRequest], topics: Set<String>)] = [:]
+        let inUse = Array(Set(tags.values.flatMap { $0 }))
+        func add(_ topic: String?, _ path: String, _ bytes: Int64) {
+            guard let tag = preferences.tag(path: path, topic: topic, inUse: inUse), !tags(of: path).contains(where: { FinderTag.same($0, tag) }) else { return }
+            // quem já tem a tag genérica não precisa de outra para o mesmo assunto
+            if let topic, preferences.items[path] == nil, tags(of: path).contains(where: { FinderTag.same($0, topic) }) { return }
+            let key = found.keys.first { FinderTag.same($0, tag) } ?? tag
+            found[key, default: ([], [])].changes.append(ChangeRequest(source: path, bytes: bytes, tag: key))
+            if let topic { found[key]!.topics.insert(topic) }
+        }
+        for place in places {
+            guard let node = place.node else { continue }
+            for folder in place.folders where folder.id.last != "/" {
+                let holdsCode = scan.find(folder.id).map { item in scan.child(item, ".git") != nil || scan.children(item).contains { scan.child(Int($0), ".git") != nil } } ?? false
+                add(TagAdvisor.folder(folder.name, holdsCode: holdsCode), folder.id, folder.bytes)
+            }
+            for file in scan.files where Int(file.folder) == node && !file.isCloudOnly && !LooseFileSorter.isIgnored(file.name) { add(TagAdvisor.file(file.name), scan.path(node) + "/" + file.name, file.bytes) }
+        }
+        return found.sorted { ($1.value.changes.count, $0.key) < ($0.value.changes.count, $1.key) }.map { tag, item in
+            Suggestion.tag(tag, item.changes, id: "tag-\(tag)", topic: item.topics.count == 1 ? item.topics.first : nil)
+        }
     }
 
     // MARK: lugares

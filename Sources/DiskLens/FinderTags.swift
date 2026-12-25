@@ -9,7 +9,11 @@ struct TaggedItem: Identifiable, Sendable {
     let path: String, tags: [String], isFolder: Bool, lastUse: Date?
 
     var name: String { (path as NSString).lastPathComponent }
-    var folder: String { ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent }
+    /// pasta onde está, com o mesmo nome que o Explorar usa
+    var folder: String {
+        let name = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+        return ["Documents": "Documentos", "Desktop": "Mesa", "Movies": "Vídeos", "Music": "Música", "Pictures": "Fotos"][name] ?? name
+    }
     var kind: Kind {
         if isFolder { return .folder }
         switch LooseFileSorter.kind(name) {
@@ -22,12 +26,28 @@ struct TaggedItem: Identifiable, Sendable {
 
     /// cor fixa por nome, para a mesma tag ter sempre a mesma cor
     static func hue(_ tag: String) -> Hue {
+        // as mesmas cores que o Finder mostra nas tags criadas pelo app
+        let known: [String: Hue] = ["faculdade": .yellow, "trabalho": .blue, "código": .violet, "pessoal": .pink, "recibos": .teal, "jogos": .orange]
+        if let hue = known[tag.lowercased()] { return hue }
         let colors: [Hue] = [.yellow, .blue, .violet, .pink, .teal, .orange, .sky, .green]
         return colors[tag.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colors.count]
     }
 }
 
 enum FinderTags {
+    /// Tudo o que tem tag: o que o Spotlight conhece, conferido no próprio item, mais as pastas e arquivos que o app acompanha.
+    /// O Spotlight demora a notar uma tag nova; ler direto mostra na hora.
+    static func all(home: String, candidates: [String]) -> [TaggedItem] {
+        let known = Dictionary(read(home: home).map { ($0.path, $0) }) { first, _ in first }
+        return Set(known.keys).union(candidates).compactMap { path in
+            let tags = FinderTag.read(path)
+            guard !tags.isEmpty else { return nil }
+            var isFolder: ObjCBool = false
+            FileManager.default.fileExists(atPath: path, isDirectory: &isFolder)
+            return TaggedItem(path: path, tags: tags, isFolder: isFolder.boolValue, lastUse: known[path]?.lastUse ?? (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date)
+        }
+    }
+
     /// Pergunta ao Spotlight, que já tem isso pronto. Só lê.
     static func read(home: String) -> [TaggedItem] {
         guard let query = MDQueryCreate(nil, "kMDItemUserTags == '*'" as CFString, nil, nil) else { return [] }

@@ -84,14 +84,19 @@ final class AppModel {
     private(set) var access: AccessStatus = .unknown
     var isOnboarded: Bool { didSet { UserDefaults.standard.set(isOnboarded, forKey: "boasVindasFeitas") } }
 
+    /// nomes de tag que a pessoa prefere; ficam só neste Mac
+    private(set) var tagPreferences: TagPreferences { didSet { defaults.set(try? JSONEncoder().encode(tagPreferences), forKey: "nomesDeTags") } }
+    private let defaults: UserDefaults
     let chat: ChatConnection
     let conversation = Conversation()
     private var scanner: DiskScanner?
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
     init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
-         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork()) {
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork(), defaults: UserDefaults = .standard) {
         self.home = home
+        self.defaults = defaults
+        tagPreferences = defaults.data(forKey: "nomesDeTags").flatMap { try? JSONDecoder().decode(TagPreferences.self, from: $0) } ?? TagPreferences()
         chat = ChatConnection(secrets: secrets, network: network)
         sharesNames = !UserDefaults.standard.bool(forKey: "iaSemNomes")
         sharesSizes = !UserDefaults.standard.bool(forKey: "iaSemTamanhos")
@@ -136,13 +141,12 @@ final class AppModel {
         let scanner = DiskScanner(root: Self.dataVolume, skipped: ProtectedFolders.toSkip(home: home, access: access), looseFolders: DiskReport.looseFolders(home: home))
         self.scanner = scanner
         progress = DiskScanner.Progress()
+        let known = placesFromHistory, preferences = tagPreferences
         Task {
             async let work: (DiskReport?, [TaggedItem]) = Task.detached(priority: .userInitiated) {
                 let scan = scanner.run()
                 guard !scan.isCancelled else { return (nil, []) }
-                let tagged = FinderTags.read(home: home)
-                let tags = Dictionary(tagged.map { ($0.path, $0.tags) }) { first, _ in first }
-                return (DiskReport(scan: scan, estimate: estimate, home: home, tags: tags, appName: Self.appName), tagged)
+                return Self.build(scan, estimate, home, known, preferences)
             }.value
             let ticker = Task { while !Task.isCancelled { progress = scanner.progress; try? await Task.sleep(for: .milliseconds(120)) } }
             let (report, tagged) = await work
@@ -152,6 +156,12 @@ final class AppModel {
             progress = nil
             if let report { show(report, tagged) }
         }
+    }
+
+    nonisolated private static func build(_ scan: ScanResult, _ estimate: VolumeEstimate, _ home: String, _ known: [String], _ preferences: TagPreferences) -> (DiskReport, [TaggedItem]) {
+        let tagged = FinderTags.all(home: home, candidates: DiskReport.tagCandidates(scan, home: home) + known)
+        let tags = Dictionary(tagged.map { ($0.path, $0.tags) }) { first, _ in first }
+        return (DiskReport(scan: scan, estimate: estimate, home: home, tags: tags, preferences: preferences, appName: Self.appName), tagged)
     }
 
     func cancelScan() {
@@ -196,13 +206,72 @@ final class AppModel {
         suggestions.append(Suggestion(id: doubt.id, kind: .trash, title: doubt.name, reason: "Você disse que pode ir para a Lixeira", changes: [ChangeRequest(source: doubt.id, bytes: doubt.bytes)]))
     }
 
+    // MARK: tags
+
+    /// tags em uso, das mais usadas para as menos, e depois os assuntos sugeridos
+    var tagNames: [String] {
+        var seen = Set<String>()
+        let used = Dictionary(grouping: tagged.flatMap(\.tags)) { $0 }.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }.map(\.key)
+        return (used + tagPreferences.names + TagAdvisor.subjects.map(tagPreferences.name(for:))).filter { seen.insert($0.lowercased()).inserted }
+    }
+
+    func canTag(_ path: String) -> Bool { path.hasPrefix(home + "/") && !path.hasPrefix(home + "/Library/") && !path.hasSuffix("/") }
+
+    /// A pessoa escolheu a tag de um item: o clique é a aprovação. Passa pelas mesmas travas e vai para o histórico.
+    func addTag(_ text: String, to path: String) async {
+        guard let tag = FinderTag.name(text) else { alert = "Este nome não serve para uma tag. Use até 40 letras."; return }
+        guard let executor = executor(), working == nil, !isScanning else { alert = "Espere a análise terminar para criar a tag."; return }
+        let result = await Task.detached { Result { try executor.run(.tag, title: "Tag \(tag)", [ChangeRequest(source: path, tag: tag)]) } }.value
+        switch result {
+        case let .success(record):
+            if record.canUndo { tagPreferences.rename([], to: tag, topic: nil, always: false) } // aprende o nome
+            if let note = record.items.first(where: { $0.status == .skipped })?.note { alert = "A tag não foi criada: \(note.prefix(1).lowercased() + note.dropFirst())." }
+        case let .failure(error): alert = "A tag não foi criada: o histórico não gravou. (\(error))"
+        }
+        loadHistory()
+        await reloadTags()
+    }
+
+    /// Troca o nome de uma tag sugerida, antes de ela existir, e guarda a preferência.
+    func renameTag(_ item: Suggestion, to name: String, own: [String: String], always: Bool) {
+        let names = Dictionary(item.paths.map { ($0, own[$0] ?? name) }) { first, _ in first }
+        let common = item.paths.filter { own[$0] == nil }
+        tagPreferences.rename(common, to: name, topic: item.topic, always: always)
+        for (path, name) in own { tagPreferences.rename([path], to: name, topic: nil, always: false) }
+        let isMine = item.id.hasPrefix(DiskBriefing.Proposal.prefix)
+        if isMine, let index = suggestions.firstIndex(where: { $0.id == item.id }) { suggestions.replaceSubrange(index...index, with: item.renamingTags(names)) }
+        guard let report else { return }
+        // as outras sugestões também podem mudar com o nome novo
+        let chosen = Set(suggestions.filter { $0.isOn && $0.id.hasPrefix("tag-") }.flatMap(\.paths))
+        let first = suggestions.firstIndex { $0.id.hasPrefix("tag-") } ?? suggestions.count
+        suggestions.removeAll { $0.id.hasPrefix("tag-") }
+        suggestions.insert(contentsOf: report.tagSuggestions(tagPreferences).map { var item = $0; item.isOn = chosen.isSuperset(of: item.paths); return item }, at: min(first, suggestions.count))
+    }
+
+    /// Para onde o app levou ou onde colocou tag: aparece na tela de Tags antes de o Spotlight notar.
+    private var placesFromHistory: [String] { history.filter { $0.kind != .trash }.flatMap(\.items).filter { $0.status == .done }.compactMap(\.result) }
+
+    /// Refaz o relatório com as tags novas, sem percorrer o disco de novo e sem perder o que a pessoa já marcou.
+    private func reloadTags() async {
+        guard let before = report else { return }
+        let home = home, known = placesFromHistory, preferences = tagPreferences
+        let (fresh, items) = await Task.detached(priority: .userInitiated) { Self.build(before.scan, before.estimate, home, known, preferences) }.value
+        guard !isScanning else { return }
+        let chosen = Set(suggestions.filter(\.isOn).map(\.id)), ready = Set(before.suggestions.map(\.id))
+        // o que veio de Organizar, da IA ou das dúvidas continua como a pessoa deixou
+        let mine = suggestions.filter { $0.id.hasPrefix("organizar-") || !ready.contains($0.id) }
+        suggestions = fresh.suggestions.filter { !$0.id.hasPrefix("organizar-") }.map { var item = $0; item.isOn = chosen.contains(item.id); return item } + mine
+        report = fresh
+        tagged = items
+    }
+
     // MARK: IA
 
     /// Só o que a pessoa deixou sair. Nulo quando não há análise ou nada está liberado.
     var briefing: DiskBriefing? {
         let sharing = Sharing(names: sharesNames, sizes: sharesSizes)
         guard let report, !sharing.sharesNothing else { return nil }
-        return DiskBriefing(report, sharing)
+        return DiskBriefing(report, sharing, preferences: tagPreferences)
     }
 
     func ask(_ question: String) {
@@ -258,7 +327,11 @@ final class AppModel {
         guard let executor = executor(), working == nil, !chosen.isEmpty else { return }
         var seen = Set<String>()
         // o mesmo arquivo pode estar em duas sugestões: conta uma vez só
-        let steps = chosen.map { item in (item, item.changes.filter { seen.insert($0.source).inserted }) }
+        // tags primeiro, com os itens ainda no lugar de origem; elas vão junto quando o arquivo muda de pasta
+        let order: [ChangeKind] = [.tag, .move, .trash]
+        let steps = order.flatMap { kind in chosen.filter { $0.kind == kind } }.map { item in
+            (item, item.changes.filter { seen.insert(($0.tag.map { "\($0)|" } ?? "") + $0.source).inserted })
+        }
         let editsVideo = report?.profiles.contains { $0.name == "Edição de vídeo" } ?? false
         Task {
             preview = await Task.detached(priority: .userInitiated) {
