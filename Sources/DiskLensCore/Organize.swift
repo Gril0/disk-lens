@@ -31,6 +31,17 @@ public struct OrganizeGroup: Identifiable, Sendable {
         return targets.isEmpty ? [.keep, .trash] : [.move, .keep, .trash]
     }
 
+    /// O mesmo grupo sem os arquivos que já saíram; nil quando não sobra nenhum.
+    public func without(_ paths: Set<String>) -> OrganizeGroup? {
+        let left = files.filter { !paths.contains($0.source) }
+        if left.count == files.count { return self }
+        guard !left.isEmpty else { return nil }
+        let folders = Dictionary(grouping: left.compactMap { $0.folder.map { ($0 as NSString).lastPathComponent } }) { $0 }.mapValues(\.count)
+        return OrganizeGroup(id: id, name: name, count: left.count, bytes: left.reduce(0) { $0 + $1.bytes }, symbol: symbol, hue: hue, destination: destination,
+                             targets: targets.compactMap { target in folders[target.folder].map { .init(folder: target.folder, count: $0, isNew: target.isNew) } },
+                             files: left, isLocked: isLocked, decision: decision)
+    }
+
     /// Ignora o que o grupo não aceita: é a trava das pastas de app.
     public mutating func decide(_ decision: Decision) {
         if options.contains(decision) { self.decision = decision }
@@ -41,6 +52,15 @@ extension Suggestion {
     public static func tag(_ tag: String, _ changes: [ChangeRequest], id: String, topic: String? = nil, isOn: Bool = false) -> Suggestion {
         let names = changes.prefix(3).map { ($0.source as NSString).lastPathComponent }.joined(separator: ", ")
         return Suggestion(id: id, kind: .tag, title: "Tag \(tag)", reason: names + (changes.count > 3 ? " e mais \(changes.count - 3)" : ""), changes: changes, isOn: isOn, topic: topic)
+    }
+
+    /// A mesma sugestão sem os itens que já saíram; nil quando não sobra nenhum.
+    public func without(_ paths: Set<String>) -> Suggestion? {
+        let left = changes.filter { !paths.contains($0.source) }
+        if left.count == changes.count { return self }
+        guard !left.isEmpty else { return nil }
+        if kind == .tag, let tag = left[0].tag { return .tag(tag, left, id: id, topic: topic, isOn: isOn) }
+        return Suggestion(id: id, kind: kind, title: title, reason: reason, changes: left, isOn: isOn, topic: topic)
     }
 
     /// A mesma sugestão com os nomes escolhidos pela pessoa: uma para cada nome diferente.
@@ -108,20 +128,5 @@ public struct OrganizeSummary: Sendable {
         if moveCount > 0 { parts.append("\(ByteText.count(moveCount)) para mover") }
         if trashCount > 0 { parts.append("\(ByteText.size(trashBytes)) para a Lixeira") }
         return parts.joined(separator: ", ")
-    }
-}
-
-/// Regras que se repetem sozinhas. Só existem depois de aprovadas, uma vez por lugar, e nunca mandam nada para a Lixeira.
-public struct AutoRules: Sendable, Equatable {
-    public private(set) var places: Set<String>
-    public var isPaused: Bool
-
-    public init(places: Set<String> = [], isPaused: Bool = false) { self.places = places; self.isPaused = isPaused }
-
-    public mutating func approve(_ place: String) { places.insert(place) }
-    public mutating func turnOff(_ place: String) { places.remove(place) }
-
-    public func canRun(_ decision: Decision, in place: String) -> Bool {
-        !isPaused && decision == .move && places.contains(place)
     }
 }

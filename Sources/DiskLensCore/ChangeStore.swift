@@ -23,6 +23,8 @@ public final class ChangeStore: @unchecked Sendable {
         var hasTag = false
         try query("PRAGMA table_info(item)") { if text($0, 1) == "tag" { hasTag = true } }
         if !hasTag { try run("ALTER TABLE item ADD COLUMN tag TEXT") }
+        try run("CREATE TABLE IF NOT EXISTS rule (place TEXT PRIMARY KEY, kinds TEXT NOT NULL, since REAL NOT NULL)")
+        try run("CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         try recover()
     }
 
@@ -87,6 +89,38 @@ public final class ChangeStore: @unchecked Sendable {
                 try update(record.id, item)
             }
         }
+    }
+
+    // MARK: regras
+
+    public func rules() throws -> AutoRules {
+        try lock.withLock {
+            var rules = AutoRules()
+            try query("SELECT place, kinds, since FROM rule ORDER BY place") { row in
+                let kinds = (try? JSONDecoder().decode([String].self, from: Data(text(row, 1).utf8))) ?? []
+                if let rule = AutoRule(place: text(row, 0), kinds: Set(kinds.compactMap(LooseFileSorter.Kind.init)), since: Date(timeIntervalSince1970: sqlite3_column_double(row, 2))) { rules.list.append(rule) }
+            }
+            try query("SELECT value FROM setting WHERE name = 'regras-pausadas'") { rules.isPaused = text($0, 0) == "1" }
+            return rules
+        }
+    }
+
+    /// Grava a regra que a pessoa acabou de aprovar. Só a tela de aprovação chama.
+    public func approve(_ rule: AutoRule) throws {
+        try run("INSERT OR REPLACE INTO rule (place, kinds, since) VALUES (?, ?, ?)",
+                [rule.place, String(decoding: try JSONEncoder().encode(rule.kinds.map(\.rawValue).sorted()), as: UTF8.self), rule.since.timeIntervalSince1970])
+    }
+
+    public func turnOff(_ place: String) throws { try run("DELETE FROM rule WHERE place = ?", [place]) }
+    public func setPaused(_ isPaused: Bool) throws { try run("INSERT OR REPLACE INTO setting (name, value) VALUES ('regras-pausadas', ?)", [isPaused ? "1" : "0"]) }
+
+    /// Arquivos que o app já moveu ou que a regra já tentou mover. Se voltaram para o lugar, foi escolha da pessoa: a regra não insiste.
+    func filesAlreadyHandled() throws -> Set<UInt64> {
+        var files = Set<UInt64>()
+        try query("SELECT i.file FROM item i JOIN change c ON c.id = i.change WHERE c.kind = 'move' AND i.file <> '0' AND (i.status <> 'skipped' OR c.author = ?)", [ChangeRecord.Author.rule.rawValue]) { row in
+            if let file = UInt64(text(row, 0)) { files.insert(file) }
+        }
+        return files
     }
 
     // MARK: SQLite
