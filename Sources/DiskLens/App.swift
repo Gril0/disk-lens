@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Notices.shared.openHistory = { [weak self] in self?.model.open(.history); self?.showWindow() }
         model.startRules()
         model.bridge.start(model)
+        model.updates.start()
         // Ao ligar o Mac, fica só o ícone lá em cima. Aberto pela pessoa, mostra a janela.
         if !LoginItem.launchedAtLogin || !model.isOnboarded { showWindow() }
     }
@@ -45,6 +46,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     @objc func showWindow() { window.show() }
+    @objc func showUpdates() {
+        showWindow()
+        model.updates.isShowing = true
+        if model.updates.release == nil { Task { await model.updates.check(isAsked: true) } }
+    }
 }
 
 @MainActor
@@ -58,7 +64,7 @@ enum MainMenu {
             main.addItem(item)
         }
         func item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem { NSMenuItem(title: title, action: action, keyEquivalent: key) }
-        add("Disk Lens", [item("Sobre o Disk Lens", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), .separator(),
+        add("Disk Lens", [item("Sobre o Disk Lens", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), item("Procurar Atualizações…", #selector(AppDelegate.showUpdates), ""), .separator(),
                           item("Ocultar Disk Lens", #selector(NSApplication.hide(_:)), "h"), .separator(),
                           item("Encerrar Disk Lens", #selector(NSApplication.terminate(_:)), "q")])
         // sem o menu Editar, ⌘C, ⌘V e ⌘A não funcionam nos campos de texto

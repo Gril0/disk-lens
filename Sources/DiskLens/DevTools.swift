@@ -11,6 +11,7 @@ import SwiftUI
 ///   `--teste-mudancas` move e manda para a Lixeira de verdade arquivos criados ali mesmo, em uma pasta temporária, e reverte
 ///   `--teste-conversa [PASTA]` conversa com uma OpenAI de mentira e aprova a proposta
 ///   `--teste-ponte [PASTA]` fala com o app pela ponte MCP e pela rede, como o Claude e o ai-center fariam, em uma pasta pessoal de mentira
+///   `--teste-atualizacao APP DMG VERSÃO` troca um app pelo que está no instalador, com as conferências de verdade
 ///   `--teste-fluxo [PASTA]` analisa, organiza, aprova e reverte em uma pasta pessoal de mentira, pelos mesmos comandos dos botões
 @MainActor
 enum DevTools {
@@ -39,6 +40,15 @@ enum DevTools {
         if arguments.contains("--teste-janela") { testWindow(model); return true }
         if arguments.contains("--teste-mudancas") { testChanges(); return true }
         if let index = arguments.firstIndex(of: "--teste-conversa") { testTalk(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
+        if let index = arguments.firstIndex(of: "--teste-atualizacao"), arguments.count > index + 3, let version = AppVersion(arguments[index + 3]) {
+            let app = URL(fileURLWithPath: arguments[index + 1])
+            do {
+                if let problem = AppUpdate.obstacle(app) { throw problem }
+                try AppUpdate.install(URL(fileURLWithPath: arguments[index + 2]), over: app, version: version) { try FileManager.default.removeItem(at: $0) }
+                print("trocado")
+            } catch { print("recusado: \((error as? AppUpdate.Problem)?.text ?? "\(error)")") }
+            exit(0)
+        }
         if arguments.contains("--teste-ponte") { testBridge(); return true }
         if let index = arguments.firstIndex(of: "--teste-fluxo") { testFlow(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
         if let index = arguments.firstIndex(of: "--icone"), arguments.count > index + 1 { drawIcon(URL(fileURLWithPath: arguments[index + 1])); return true }
@@ -336,7 +346,7 @@ enum DevTools {
         try await Task.sleep(for: .milliseconds(1100)) // a data de chegada pode vir em segundos inteiros
         let marked = model.suggestions.map(\.id)
         try arrive("chegou agora.pdf"); try arrive("filme.mp4"); try arrive("novo.dmg"); try arrive("editando.xlsx"); try arrive("~$editando.xlsx")
-        await wait(8) { exists("Documents/PDFs/chegou agora.pdf") && model.history.first?.author == .rule }
+        await wait(15) { exists("Documents/PDFs/chegou agora.pdf") && model.history.first?.author == .rule }
         check("arquivo novo foi para a pasta certa", exists("Documents/PDFs/chegou agora.pdf") && !exists("Downloads/chegou agora.pdf"))
         check("o que já estava, os outros tipos e instaladores ficaram", ["antes.pdf", "Prova de cálculo.pdf", "filme.mp4", "novo.dmg", "app.dmg"].allSatisfy { exists("Downloads/" + $0) })
         check("avisou uma vez, com o arquivo no lugar novo", notices.map(\.title) == ["chegou agora.pdf foi movido"] && notices.first?.body == "De Downloads para Documentos › PDFs." && notices.first?.paths == [home + "/Documents/PDFs/chegou agora.pdf"])
@@ -359,7 +369,7 @@ enum DevTools {
         check("pausada, a regra não move", exists("Downloads/na pausa.pdf"))
         if let photos { await save(MenuBarView { _ in }.environment(model), CGSize(width: 330, height: 400), false, photos, "regra-pausada") }
         model.pauseRules(false)
-        await wait(6) { exists("Documents/PDFs/na pausa.pdf") }
+        await wait(15) { exists("Documents/PDFs/na pausa.pdf") } // se outro programa estiver lendo o arquivo, a regra tenta de novo depois
         check("ao retomar, arruma o que chegou na pausa", exists("Documents/PDFs/na pausa.pdf"))
         model.turnOffRule("Downloads")
         try arrive("depois.pdf")
@@ -437,7 +447,7 @@ enum DevTools {
     /// A ponte de verdade, em outro processo, falando com este app.
     private static func testBridge() {
         let manager = FileManager.default, base = "/private" + NSTemporaryDirectory().replacingOccurrences(of: "/private", with: "") + "disk-lens-\(UUID().uuidString)", home = base + "/casa"
-        let socket = "/tmp/disk-lens-\(ProcessInfo.processInfo.processIdentifier).sock", suite = "disk-lens-dev-ponte"
+        let socket = "/tmp/disk-lens-\(ProcessInfo.processInfo.processIdentifier).sock", suite = "disk-lens-dev-ponte-\(ProcessInfo.processInfo.processIdentifier)"
         func talk(_ lines: [String]) async throws -> [[String: Any]] {
             let process = Process(), input = Pipe(), output = Pipe()
             process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("disk-lens-mcp")
@@ -505,6 +515,12 @@ enum DevTools {
                     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
                     model.screen = .connections
                     for dark in [false, true] { await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "conexoes\(dark ? "-escuro" : "")") }
+                    let sample = ###"[{"tag_name":"v9.0.0","draft":false,"body":"## Novidades\n\n- Funciona em Macs com **Intel**.\n- Avisa quando há versão nova.\n\n## Correções\n\n- A lista de [tags](https://exemplo.com) abre mais rápido.","html_url":"https://github.com/Gril0/disk-lens/releases/tag/v9.0.0","assets":[{"name":"a.dmg","size":9,"browser_download_url":"https://github.com/Gril0/disk-lens/releases/download/v9.0.0/a.dmg"}]}]"###
+                    model.updates.preview(try AppRelease.newest(in: Data(sample.utf8), above: AppVersion("0.2.1-beta")!))
+                    for dark in [false, true] { await save(UpdateView().environment(model), CGSize(width: 520, height: 520), dark, folder, "atualizar\(dark ? "-escuro" : "")") }
+                    model.screen = .overview
+                    await save(MenuBarView { _ in }.environment(model), CGSize(width: 330, height: 430), false, folder, "atualizar-menu")
+                    model.updates.preview(nil)
                     await save(NetworkSetupView(address: "192.168.0.20").environment(model), CGSize(width: 540, height: 520), false, folder, "rede")
                     for dark in [false, true] { await save(ClaudeSetupView().environment(model), CGSize(width: 560, height: 600), dark, folder, "claude\(dark ? "-escuro" : "")") }
                 }

@@ -3,13 +3,24 @@
 #   ./build.sh            compila e abre da pasta do projeto
 #   ./build.sh --install  compila, instala em ~/Applications e abre de lá (necessário para abrir junto com o Mac)
 #   ./build.sh --no-open  só compila
-#   ./build.sh --dmg      compila e gera o instalador para distribuir, em build/
+#   ./build.sh --dmg      compila para Apple Silicon e Intel e gera o instalador para distribuir, em build/
 set -euo pipefail
 cd "$(dirname "$0")"
 
-swift build -c release --product DiskLens
-swift build -c release --product disk-lens-mcp
-BIN="$(swift build -c release --show-bin-path)/DiskLens"
+if [ "${1:-}" = "--dmg" ]; then
+  # no instalador, cada programa leva os dois chips; uma pasta de trabalho para cada um, para não se misturarem
+  swift build -c release --arch arm64 --scratch-path .build/arm & ARM=$!
+  swift build -c release --arch x86_64 --scratch-path .build/intel & INTEL=$!
+  wait "$ARM"; wait "$INTEL"
+  mkdir -p build/universal
+  for product in DiskLens disk-lens-mcp; do lipo -create ".build/arm/release/$product" ".build/intel/release/$product" -output "build/universal/$product"; done
+  BIN="build/universal/DiskLens"
+else
+  # no dia a dia, só o chip deste Mac, que compila mais rápido
+  swift build -c release --product DiskLens
+  swift build -c release --product disk-lens-mcp
+  BIN="$(swift build -c release --show-bin-path)/DiskLens"
+fi
 APP="build/Disk Lens.app"
 VERSION="$(cat VERSION)"
 
@@ -34,7 +45,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$(git rev-list --count HEAD 2>/dev/null || echo 1)</string>
   <key>DiskLensVersion</key><string>$VERSION</string>
   <key>CFBundleDevelopmentRegion</key><string>pt-BR</string>
-  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
 </dict>

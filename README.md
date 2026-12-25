@@ -7,9 +7,9 @@
 **Entenda, limpe e organize o disco do seu Mac.**<br>
 Rápido, bonito e local. Nada muda sem a sua aprovação.
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.2.0%20beta-0A66F0)](https://github.com/Gril0/disk-lens/releases)
-[![macOS](https://img.shields.io/badge/macOS-26%20ou%20mais%20novo-14151A)](#requisitos)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-M1%20ou%20mais%20novo-14151A)](#requisitos)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.2.1%20beta-0A66F0)](https://github.com/Gril0/disk-lens/releases)
+[![macOS](https://img.shields.io/badge/macOS-14%20ou%20mais%20novo-14151A)](#requisitos)
+[![Chips](https://img.shields.io/badge/Apple%20Silicon%20e%20Intel-14151A)](#requisitos)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-00A67E)](LICENSE)
 
 ### [Baixar o Disk Lens](https://github.com/Gril0/disk-lens/releases)
@@ -61,8 +61,16 @@ O aviso aparece porque a beta ainda não tem a verificação paga da Apple. Se p
 
 ### Requisitos
 
-- Mac com Apple Silicon (M1 ou mais novo)
-- macOS 26 ou mais novo
+- macOS 14 (Sonoma) ou mais novo
+- Mac com Apple Silicon ou Intel. O instalador é o mesmo
+
+O app é feito e testado em um MacBook com Apple Silicon e macOS 26. O suporte a Intel e ao macOS 14 e 15 é novo: se algo não funcionar, [conte aqui](https://github.com/Gril0/disk-lens/issues).
+
+### Atualizar
+
+O Disk Lens procura versões novas uma vez por dia e avisa. Nada é instalado sem o seu clique, e ele só aceita uma versão assinada por quem fez a que você já tem. Para procurar na hora: menu **Disk Lens › Procurar Atualizações**.
+
+Quem está na 0.2.0 precisa baixar a 0.2.1 uma vez, porque a atualização começou nela.
 
 ## Usar com IA
 
@@ -84,7 +92,7 @@ A IA só lê e propõe. Ela não consegue aprovar, apagar nem ligar regras.
 
 ## Privacidade e segurança
 
-- **A análise fica no Mac.** O app não tem servidor próprio nem coleta dados de uso.
+- **A análise fica no Mac.** O app não tem servidor próprio nem coleta dados de uso. Uma vez por dia ele consulta esta página do GitHub para ver se há versão nova; dá para desligar.
 - **Você escolhe o que a IA vê:** nomes, tamanhos e lugares. O conteúdo dos arquivos nunca é enviado.
 - **Pastas de apps, projetos e do sistema são protegidas.** Mover nunca sobrescreve outro arquivo.
 - **Antes de mexer, o app confere** se cada arquivo ainda é o mesmo.
@@ -100,7 +108,7 @@ Só com as Command Line Tools da Apple, sem o Xcode.
 ```bash
 ./build.sh            # compila, monta "build/Disk Lens.app" e abre
 ./build.sh --install  # instala em ~/Applications
-./build.sh --dmg      # gera o instalador, em build/
+./build.sh --dmg      # gera o instalador, para Apple Silicon e Intel
 ./test.sh             # testes
 ```
 

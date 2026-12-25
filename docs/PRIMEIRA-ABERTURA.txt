@@ -8,4 +8,4 @@ DISK LENS (BETA)
 O aviso aparece porque a beta ainda não tem a verificação paga da Apple.
 O código é aberto: https://github.com/Gril0/disk-lens
 
-Precisa de um Mac com Apple Silicon (M1 ou mais novo) e macOS 26.
+Precisa do macOS 14 ou mais novo, em um Mac com Apple Silicon ou Intel.

@@ -88,6 +88,15 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - A conversa fica na memória e some ao fechar o app. O resumo vai como mensagem, não como instrução.
 - A conexão fica isolada, para poder trocar de provedor depois.
 
+## Atualizações
+
+- `Updates` consulta a lista de versões do repositório, sem cookies nem dados da pessoa. `AppRelease` só aceita arquivos do próprio repositório.
+- `AppUpdate` copia a versão nova para o lado do app, confere e troca os dois de uma vez (`RENAME_SWAP`). Se algo falhar antes, o app atual continua intacto. O antigo vai para a Lixeira.
+- **Confiança:** a versão nova precisa atender à mesma exigência de assinatura da instalada: o mesmo identificador e o mesmo certificado. Invadir o GitHub não basta para trocar o app de ninguém.
+- **A chave de assinatura não pode ser perdida.** Sem ela, quem já instalou não recebe mais atualizações e precisa baixar de novo.
+- Também são recusadas: versão mais velha, versão diferente da anunciada, arquivo alterado e app sem certificado.
+- O instalador leva Apple Silicon e Intel no mesmo programa. Cada Mac usa só a sua parte.
+
 ## Testes
 
 - Swift Testing, com o caminho do framework das Command Line Tools informado ao `swift test`.

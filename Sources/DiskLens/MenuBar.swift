@@ -52,6 +52,17 @@ struct MenuBarView: View {
                 row(.review, model.report == nil ? "Revisar sugestões" : ByteText.count(model.shownSuggestions, "sugestão para revisar", "sugestões para revisar"))
                 row(.doubts, model.report == nil ? "Itens para explicar" : ByteText.count(model.openDoubts, "item para você explicar", "itens para você explicar"))
                 row(.history, "Histórico")
+                if let release = model.updates.release {
+                    Button { model.updates.isShowing = true; open(nil) } label: {
+                        HStack(spacing: 10) {
+                            Tile(symbol: "arrow.down.circle.fill", hue: .blue, size: 26)
+                            Text("Atualizar para \(release.version.description)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.link)
+                            Spacer()
+                        }
+                        .padding(.vertical, 4).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             HStack {
                 Button("Abrir Disk Lens") { open(nil) }.buttonStyle(Pill(height: 36, wide: true))
