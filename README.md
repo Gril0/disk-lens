@@ -11,9 +11,10 @@ App nativo e local para macOS que analisa o disco, ajuda a limpar e organiza pas
 - Sugere limpeza: sobras de projetos, instaladores, compactados grandes e caches.
 - Separa arquivos soltos por tipo e assunto, em pastas novas.
 - Aprova item por item, guarda no histórico e reverte.
+- Conversa com o ChatGPT, com a sua conta e o seu plano, e recebe propostas para revisar.
 - Fica na barra de menus; o Dock só aparece com a janela aberta.
 
-Ainda em construção: criar tags, regras automáticas, ChatGPT dentro do app, plugin do Claude e análise profunda.
+Ainda em construção: criar tags, regras automáticas, sugestões automáticas da IA, plugin do Claude e análise profunda.
 
 ### Instalar a beta
 

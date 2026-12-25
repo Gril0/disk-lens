@@ -78,17 +78,23 @@ final class AppModel {
     private let store: ChangeStore?
     private let home: String
 
-    var sharesNames = true
-    var sharesSizes = true
-    var sharesContent = false
+    /// o que pode sair do Mac para a IA; fica guardado entre uma abertura e outra
+    var sharesNames: Bool { didSet { UserDefaults.standard.set(!sharesNames, forKey: "iaSemNomes") } }
+    var sharesSizes: Bool { didSet { UserDefaults.standard.set(!sharesSizes, forKey: "iaSemTamanhos") } }
     private(set) var access: AccessStatus = .unknown
     var isOnboarded: Bool { didSet { UserDefaults.standard.set(isOnboarded, forKey: "boasVindasFeitas") } }
 
+    let chat: ChatConnection
+    let conversation = Conversation()
     private var scanner: DiskScanner?
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
-    init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite") {
+    init(home: String = NSHomeDirectory(), storePath: String = NSHomeDirectory() + "/Library/Application Support/Disk Lens/historico.sqlite",
+         secrets: SecretStore = KeychainStore(), network: Network = WebNetwork()) {
         self.home = home
+        chat = ChatConnection(secrets: secrets, network: network)
+        sharesNames = !UserDefaults.standard.bool(forKey: "iaSemNomes")
+        sharesSizes = !UserDefaults.standard.bool(forKey: "iaSemTamanhos")
         var problem: String?
         do { store = try ChangeStore(path: storePath) } catch {
             store = nil
@@ -190,6 +196,28 @@ final class AppModel {
         suggestions.append(Suggestion(id: doubt.id, kind: .trash, title: doubt.name, reason: "Você disse que pode ir para a Lixeira", changes: [ChangeRequest(source: doubt.id, bytes: doubt.bytes)]))
     }
 
+    // MARK: IA
+
+    /// Só o que a pessoa deixou sair. Nulo quando não há análise ou nada está liberado.
+    var briefing: DiskBriefing? {
+        let sharing = Sharing(names: sharesNames, sizes: sharesSizes)
+        guard let report, !sharing.sharesNothing else { return nil }
+        return DiskBriefing(report, sharing)
+    }
+
+    func ask(_ question: String) {
+        guard let briefing, chat.status.canUsePlan else { return }
+        conversation.send(question, briefing: briefing, chat: chat)
+    }
+
+    /// A proposta entra em Revisar, marcada porque a pessoa acabou de escolher. Nada muda até ela aprovar lá.
+    func take(_ proposal: DiskBriefing.Proposal) {
+        suggestions.removeAll { $0.id == proposal.suggestion.id }
+        suggestions.append(proposal.suggestion)
+        conversation.markTaken(proposal.id)
+        open(.review)
+    }
+
     // MARK: mudanças
 
     var chosen: [Suggestion] { suggestions.filter { $0.isOn && !isCovered($0) } }
@@ -197,7 +225,7 @@ final class AppModel {
 
     /// Uma sugestão pronta que a pessoa já escolheu item a item no modo Organizar não aparece duas vezes.
     func isCovered(_ item: Suggestion) -> Bool {
-        guard item.kind == .trash, !item.id.hasPrefix("lixeira-") else { return false }
+        guard item.kind == .trash, !item.id.hasPrefix("lixeira-"), !item.id.hasPrefix(DiskBriefing.Proposal.prefix) else { return false }
         let picked = Set(suggestions.filter { $0.id.hasPrefix("lixeira-") }.flatMap(\.paths))
         return !picked.isEmpty && Set(item.paths).isSubset(of: picked)
     }
@@ -264,7 +292,7 @@ final class AppModel {
                 var finished = 0
                 for step in steps {
                     do {
-                        try executor.run(step.suggestion.kind, title: step.suggestion.title, step.allowed) { count in
+                        try executor.run(step.suggestion.kind, title: step.suggestion.title, author: step.suggestion.id.hasPrefix(DiskBriefing.Proposal.prefix) ? .assistant : .person, step.allowed) { count in
                             let now = finished + count
                             Task { @MainActor in self.advance(to: now) }
                         }

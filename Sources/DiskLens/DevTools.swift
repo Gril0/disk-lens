@@ -8,13 +8,35 @@ import SwiftUI
 ///   `--icone ARQUIVO` desenha o ícone do app
 ///   `--teste-janela` confere se o Dock acompanha a janela
 ///   `--teste-mudancas` move e manda para a Lixeira de verdade arquivos criados ali mesmo, em uma pasta temporária, e reverte
+///   `--teste-conversa [PASTA]` conversa com uma OpenAI de mentira e aprova a proposta
 ///   `--teste-fluxo [PASTA]` analisa, organiza, aprova e reverte em uma pasta pessoal de mentira, pelos mesmos comandos dos botões
 @MainActor
 enum DevTools {
+    /// Uma OpenAI de mentira: responde na hora e guarda o que recebeu.
+    final class FakeNetwork: Network, @unchecked Sendable {
+        var pieces: [String] = [], sent: [String] = []
+        nonisolated init() {}
+        nonisolated func data(_ request: URLRequest) async throws -> (Data, Int) { (Data(#"{"models":[{"slug":"m","display_name":"Modelo de teste","visibility":"list"}]}"#.utf8), 200) }
+        nonisolated func lines(_ request: URLRequest) async throws -> (AsyncThrowingStream<String, Error>, Int) {
+            sent.append(String(decoding: request.httpBody ?? Data(), as: UTF8.self))
+            let events = pieces.map { piece in "data: " + String(decoding: try! JSONSerialization.data(withJSONObject: ["type": "response.output_text.delta", "delta": piece]), as: UTF8.self) } + [#"data: {"type":"response.completed"}"#]
+            return (AsyncThrowingStream { continuation in Task { for event in events { continuation.yield(event); try? await Task.sleep(for: .milliseconds(15)) }; continuation.finish() } }, 200)
+        }
+    }
+
+    /// no lugar das Chaves do Mac
+    final class MemoryStore: SecretStore, @unchecked Sendable {
+        private var saved: Data?
+        nonisolated init() {}
+        nonisolated func load() -> Data? { saved }
+        nonisolated func save(_ data: Data) { saved = data }
+    }
+
     static func run(_ model: AppModel) -> Bool {
         let arguments = CommandLine.arguments
         if arguments.contains("--teste-janela") { testWindow(model); return true }
         if arguments.contains("--teste-mudancas") { testChanges(); return true }
+        if let index = arguments.firstIndex(of: "--teste-conversa") { testTalk(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
         if let index = arguments.firstIndex(of: "--teste-fluxo") { testFlow(photos: arguments.count > index + 1 ? URL(fileURLWithPath: arguments[index + 1]) : nil); return true }
         if let index = arguments.firstIndex(of: "--icone"), arguments.count > index + 1 { drawIcon(URL(fileURLWithPath: arguments[index + 1])); return true }
         guard let index = arguments.firstIndex(of: "--fotos"), arguments.count > index + 1 else { return false }
@@ -28,6 +50,11 @@ enum DevTools {
                     model.screen = screen
                     await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "\(screen)\(suffix)")
                 }
+                model.chat.preview(email: "ana@exemplo.com")
+                model.screen = .connections
+                await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "connected\(suffix)")
+                await save(PlanNoticeView(), CGSize(width: 460, height: 330), dark, folder, "plan\(suffix)")
+                model.chat.preview(email: nil)
                 model.screen = .explore; model.place = "Downloads"; model.isOrganizing = true
                 await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, folder, "organize\(suffix)")
                 model.place = "Documentos"; model.isOrganizing = false
@@ -99,7 +126,7 @@ enum DevTools {
             do {
                 for folder in ["Documents/GitHub/site", "Downloads", "Movies", "Music", "Pictures", "Desktop"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
                 for file in files { try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/" + file)) }
-                let model = AppModel(home: home, storePath: base + "/historico.sqlite")
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: MemoryStore())
                 await scan(model)
                 check("achou os lugares da pasta de teste", Set(model.places.map(\.name)).isSuperset(of: ["Documentos", "Downloads", "Vídeos", "Música"]))
                 check("nada vem marcado", model.chosen.isEmpty && !model.suggestions.isEmpty)
@@ -131,6 +158,52 @@ enum DevTools {
                 }
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
+            } catch { check("erro: \(error)", false) }
+            try? manager.removeItem(atPath: base)
+            exit(0)
+        }
+    }
+
+    /// Pergunta, recebe uma proposta, leva para Revisar e aprova, em uma pasta pessoal de mentira.
+    private static func testTalk(photos: URL?) {
+        let manager = FileManager.default, base = "/private" + NSTemporaryDirectory().replacingOccurrences(of: "/private", with: "") + "disk-lens-\(UUID().uuidString)", home = base + "/casa"
+        Task {
+            do {
+                for folder in ["Documents", "Downloads", "Movies"] { try manager.createDirectory(atPath: "\(home)/\(folder)", withIntermediateDirectories: true) }
+                try Data(repeating: 1, count: 90_000).write(to: URL(fileURLWithPath: home + "/Downloads/fatura de luz.pdf"))
+                try Data(repeating: 1, count: 40_000).write(to: URL(fileURLWithPath: home + "/Downloads/app.dmg"))
+                let secrets = MemoryStore(), network = FakeNetwork()
+                secrets.save(Data(#"{"hostID":"h","clientID":"c","email":"ana@exemplo.com","accessToken":"a","refreshToken":"r","expires":4000000000,"scopes":["chatgpt.tokens.use.direct"]}"#.utf8))
+                let model = AppModel(home: home, storePath: base + "/historico.sqlite", secrets: secrets, network: network)
+                await model.chat.load()
+                check("a conta de teste está conectada", model.chat.status.canUsePlan && model.chat.model?.name == "Modelo de teste")
+                await scan(model)
+                network.pieces = ["Achei uma **fatura** solta e um instalador.", " Quer guardar?\n", "```disk", "lens\n[{\"tipo\":\"mover\",\"titulo\":\"Guardar a fatura\",\"motivo\":\"É uma conta de casa\",",
+                                  "\"itens\":[\"a1\",\"a77\"],\"lugar\":\"Documentos\",\"pasta\":\"Contas de casa\"}]\n```"]
+                model.ask("Arrume meus Downloads")
+                while model.conversation.isAnswering { try await Task.sleep(for: .milliseconds(20)) }
+                let line = model.conversation.lines.last!
+                check("resposta sem o bloco, com uma proposta", line.text == "Achei uma **fatura** solta e um instalador. Quer guardar?" && line.proposals.count == 1 && line.proposals[0].changes.count == 1)
+                check("o pedido não leva caminhos", network.sent.count == 1 && !network.sent[0].contains("/casa") && !network.sent[0].contains(base) && network.sent[0].contains("fatura de luz.pdf"))
+                check("nada mudou só por conversar", manager.fileExists(atPath: home + "/Downloads/fatura de luz.pdf") && model.chosen.isEmpty)
+                if let photos {
+                    try manager.createDirectory(at: photos, withIntermediateDirectories: true)
+                    model.screen = .chat
+                    for dark in [false, true] { await save(Shell().environment(model), CGSize(width: 1280, height: 860), dark, photos, "conversa\(dark ? "-escuro" : "")") }
+                    await save(BriefingView(text: model.briefing!.text), CGSize(width: 680, height: 600), false, photos, "enviado")
+                }
+                model.take(line.proposals[0])
+                check("a proposta chega marcada em Revisar", model.screen == .review && model.chosen.map(\.title) == ["Guardar a fatura"])
+                model.prepareApproval()
+                while model.preview == nil { try await Task.sleep(for: .milliseconds(30)) }
+                model.confirm(model.preview!)
+                while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+                check("aprovada, a fatura foi para a pasta nova", manager.fileExists(atPath: home + "/Documents/Contas de casa/fatura de luz.pdf"))
+                check("o histórico diz que veio da IA", model.history.first?.author == .assistant)
+                model.sharesNames = false; model.sharesSizes = false
+                model.ask("De novo")
+                check("com tudo desligado, nada é enviado", network.sent.count == 1 && model.briefing == nil)
+                model.sharesNames = true; model.sharesSizes = true
             } catch { check("erro: \(error)", false) }
             try? manager.removeItem(atPath: base)
             exit(0)
