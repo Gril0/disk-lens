@@ -264,21 +264,33 @@ final class AppModel {
         let first = suggestions.firstIndex { $0.id.hasPrefix("tag-") } ?? suggestions.count
         suggestions.removeAll { $0.id.hasPrefix("tag-") }
         suggestions.insert(contentsOf: report.tagSuggestions(tagPreferences).map { var item = $0; item.isOn = chosen.isSuperset(of: item.paths); return item }, at: min(first, suggestions.count))
+        forget(Self.missing(Set(suggestions.filter { $0.id.hasPrefix("tag-") }.flatMap(\.paths))))
     }
 
     /// Para onde o app levou ou onde colocou tag: aparece na tela de Tags antes de o Spotlight notar.
     private var placesFromHistory: [String] { history.filter { $0.kind != .trash }.flatMap(\.items).filter { $0.status == .done }.compactMap(\.result) }
 
-    /// Vê se alguma tag mudou fora do app, no Finder por exemplo. Só refaz as telas quando mudou.
-    func refreshTags() async {
+    /// Vê o que mudou fora do app, no Finder por exemplo: tags novas e itens que saíram do lugar. Só refaz as telas quando mudou.
+    func refreshFromFinder() async {
         guard let scan = report?.scan, !isScanning, working == nil, preview == nil, !isCheckingTags else { return }
         isCheckingTags = true
         defer { isCheckingTags = false }
         let home = home, known = placesFromHistory
         let items = await Task.detached(priority: .utility) { FinderTags.all(home: home, candidates: DiskReport.tagCandidates(scan, home: home) + known) }.value
         func byPath(_ list: [TaggedItem]) -> [String: [String]] { Dictionary(list.map { ($0.path, $0.tags) }) { first, _ in first } }
-        guard !isScanning, working == nil, preview == nil, byPath(items) != byPath(tagged) else { return }
-        await reloadTags()
+        guard !isScanning, working == nil, preview == nil else { return }
+        if byPath(items) != byPath(tagged) { await reloadTags() }
+        await forgetMissing()
+    }
+
+    /// Tira de Revisar e de Organizar o que não está mais no lugar da última análise.
+    private func forgetMissing() async {
+        let paths = Set(suggestions.flatMap(\.paths) + groups.values.joined().flatMap(\.files).map(\.source))
+        forget(await Task.detached(priority: .userInitiated) { Self.missing(paths) }.value)
+    }
+
+    nonisolated private static func missing(_ paths: Set<String>) -> Set<String> {
+        paths.filter { path in var info = stat(); return lstat(path, &info) != 0 && errno == ENOENT }
     }
 
     /// Refaz o relatório com as tags novas, sem percorrer o disco de novo e sem perder o que a pessoa já marcou.
@@ -293,6 +305,7 @@ final class AppModel {
         suggestions = fresh.suggestions.filter { !$0.id.hasPrefix("organizar-") }.map { var item = $0; item.isOn = chosen.contains(item.id); return item } + mine
         report = fresh
         tagged = items
+        await forgetMissing()
     }
 
     // MARK: IA
@@ -508,7 +521,7 @@ final class AppModel {
             switch result {
             case let .success(outcome):
                 ruleProblem = outcome.unreadable.isEmpty ? nil : "Sem acesso a \(outcome.unreadable.formatted(.list(type: .and).locale(Locale(identifier: "pt_BR"))))"
-                if !outcome.records.isEmpty { loadHistory(); forget(outcome.records) }
+                if !outcome.records.isEmpty { loadHistory(); forget(Set(outcome.records.flatMap(\.items).filter { $0.status == .done }.map(\.source))) }
                 if mustCheckAgain { mustCheckAgain = false; return checkRules() }
                 let next = wait ?? settle + 1
                 if outcome.isWaiting { checkRules(in: next, then: min(next * 2, 600)) } else if !outcome.unreadable.isEmpty { checkRules(in: 600, then: nil) }
@@ -527,9 +540,9 @@ final class AppModel {
         }
     }
 
-    /// Tira das telas o que a regra acabou de mover, sem refazer a análise nem mexer no que a pessoa marcou.
-    private func forget(_ records: [ChangeRecord]) {
-        let gone = Set(records.flatMap(\.items).filter { $0.status == .done }.map(\.source))
+    /// Tira das telas o que saiu do lugar, sem refazer a análise nem mexer no que a pessoa marcou.
+    private func forget(_ gone: Set<String>) {
+        guard !gone.isEmpty else { return }
         groups = groups.mapValues { $0.compactMap { $0.without(gone) } }
         suggestions = suggestions.compactMap { $0.without(gone) }
     }

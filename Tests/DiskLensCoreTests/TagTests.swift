@@ -39,6 +39,18 @@ private func systemTags(_ path: String) throws -> [String] { try URL(fileURLWith
         }
     }
 
+    @Test func reverteATagDepoisDeAPessoaMudarOArquivo() throws {
+        try withFile { home, executor, _ in
+            let file = home + "/Documents/nota.pdf", moved = home + "/Documents/Escola/conta de dezembro.pdf"
+            let tagged = try executor.run(.tag, title: "", [.init(source: file, tag: "Recibos")])
+            try FileManager.default.createDirectory(atPath: home + "/Documents/Escola", withIntermediateDirectories: true)
+            try FileManager.default.moveItem(atPath: file, toPath: moved)
+            try Data("outro".utf8).write(to: URL(fileURLWithPath: file)); try FinderTag.add(file, "Recibos") // outro arquivo com o nome antigo
+            #expect(try executor.undo(tagged.id).count(.undone) == 1)
+            #expect(FinderTag.read(moved).isEmpty && FinderTag.read(file) == ["Recibos"])
+        }
+    }
+
     @Test func reverteATagMesmoDepoisDeMudarDePasta() throws {
         try withFile { home, executor, _ in
             let file = home + "/Documents/nota.pdf"

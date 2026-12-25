@@ -211,11 +211,22 @@ public struct ChangeExecutor: Sendable {
         return record
     }
 
-    /// Onde o item está agora: no lugar de sempre ou onde o próprio app o colocou depois.
+    /// Onde o item está agora: no lugar de sempre, onde o próprio app o colocou ou para onde a pessoa o levou.
     private func current(_ item: ChangeRecord.Item) throws -> String? {
         func isSame(_ path: String) -> Bool { item.file != 0 && SafetyGuard.facts(path)?.1.file == item.file }
         if isSame(item.source) { return item.source }
-        return try store.records().filter { $0.kind == .move }.flatMap(\.items).first { $0.file == item.file && $0.status == .done && $0.result.map(isSame) == true }?.result
+        if let place = try store.records().filter({ $0.kind == .move }).flatMap(\.items).first(where: { $0.file == item.file && $0.status == .done && $0.result.map(isSame) == true })?.result { return place }
+        guard let place = Self.path(of: item.file, near: safety.home), place.hasPrefix(safety.home + "/"), isSame(place) else { return nil }
+        return place
+    }
+
+    /// O sistema sabe o caminho atual de um arquivo pelo número dele, mesmo com outro nome ou em outra pasta.
+    private static func path(of file: UInt64, near folder: String) -> String? {
+        var disk = statfs()
+        guard file != 0, statfs(folder, &disk) == 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard fsgetpath(&buffer, buffer.count, &disk.f_fsid, file) > 0 else { return nil }
+        return String(cString: buffer)
     }
 
     /// Renomeia sem nunca sobrescrever. Falso quando o destino já existe.

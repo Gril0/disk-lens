@@ -173,15 +173,29 @@ enum DevTools {
                 model.alert = nil
                 let onScreen = model.suggestions.map(\.id)
                 try tagLikeFinder(home + "/Documents/GitHub", ["Aulas\n0", "Projeto\n2"])
-                await model.refreshTags()
+                await model.refreshFromFinder()
                 check("tag criada no Finder aparece sem nova análise", model.tagged.first { $0.name == "GitHub" }?.tags == ["Aulas", "Projeto"] && model.tagNames.contains("Projeto") && model.suggestions.map(\.id) == onScreen)
                 try tagLikeFinder(home + "/Documents/GitHub", ["Projeto\n2", "Casa\n0", "Viagem\n0", "Estudo\n0", "Banco\n0", "Saúde\n0", "Fotos\n0", "Aulas\n0"])
-                await model.refreshTags()
+                await model.refreshFromFinder()
                 check("mais de seis tags, todas na lista", model.tagged.first { $0.name == "GitHub" }?.tags.count == 8)
                 if let photos {
                     model.place = "Documentos"
                     for (screen, name) in [(Screen.tags, "tags"), (.explore, "explorar"), (.review, "revisar-tags")] { model.screen = screen; await save(Shell().environment(model), CGSize(width: 1280, height: 860), screen == .explore, photos, "fluxo-\(name)") }
                 }
+                // a pessoa muda no Finder um arquivo que já recebeu tag
+                let bill = home + "/Downloads/Nota fiscal.pdf", moved = home + "/Documents/Escola/Nota fiscal.pdf"
+                await model.addTag("Escola Azul", to: bill)
+                try manager.createDirectory(atPath: home + "/Documents/Escola", withIntermediateDirectories: true)
+                try manager.moveItem(atPath: bill, toPath: moved)
+                await model.refreshFromFinder()
+                check("arquivo mudado no Finder sai de Revisar e de Organizar", !model.suggestions.flatMap(\.paths).contains(bill) && !(model.groups["Downloads"] ?? []).flatMap(\.files).map(\.source).contains(bill))
+                if let item = model.suggestions.first(where: { $0.kind == .tag }) { model.renameTag(item, to: "Outra", own: [:], always: false) }
+                check("renomear outra sugestão não traz de volta", !model.suggestions.flatMap(\.paths).contains(bill))
+                if let record = model.history.first { model.undo(record.id) }
+                while model.working != nil || model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+                check("reverter acha o arquivo na pasta nova e tira só a tag", FinderTag.read(moved).isEmpty && manager.fileExists(atPath: moved))
+                try manager.moveItem(atPath: moved, toPath: bill)
+                try manager.removeItem(atPath: home + "/Documents/Escola")
                 check("reverter devolveu tudo e tirou as pastas criadas", files.allSatisfy(exists) && !exists("Documents/Faculdade") && !exists("Movies/Aulas"))
                 if let photos { await save(Shell().environment(model), CGSize(width: 1280, height: 860), true, photos, "fluxo-revertido") }
                 try await testRule(model, home, photos)

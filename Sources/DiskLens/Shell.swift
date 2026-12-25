@@ -40,6 +40,13 @@ struct Shell: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // ao trocar de tela, olha o que mudou no Finder; em Tags e Revisar, continua olhando
+        .task(id: model.screen) {
+            repeat {
+                if NSApp.isActive { await model.refreshFromFinder() }
+                try? await Task.sleep(for: .seconds(5))
+            } while !Task.isCancelled && [.tags, .review].contains(model.screen)
+        }
     }
 
     @ViewBuilder private func reportScreen(_ report: DiskReport) -> some View {

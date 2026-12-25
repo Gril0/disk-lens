@@ -34,8 +34,6 @@ struct TagsView: View {
                 }
             }
         }
-        // com a tela aberta, acompanha o Finder; o Spotlight pode demorar alguns segundos
-        .task { while !Task.isCancelled { if NSApp.isActive { await model.refreshTags() }; try? await Task.sleep(for: .seconds(5)) } }
     }
 
     private var ideas: [Suggestion] { model.suggestions.filter { $0.kind == .tag } }
