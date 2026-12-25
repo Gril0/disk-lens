@@ -12,6 +12,7 @@ struct RootView: View {
         .sheet(item: Binding { model.preview } set: { model.preview = $0 }) { ApprovalView(preview: $0) }
         .sheet(item: Binding { model.ruleDraft } set: { model.ruleDraft = $0 }) { RuleView(place: $0.place, kinds: $0.kinds) }
         .sheet(isPresented: Binding { model.chat.showsPlanNotice } set: { model.chat.showsPlanNotice = $0 }) { PlanNoticeView() }
+        .sheet(isPresented: Binding { model.updates.isShowing } set: { model.updates.isShowing = $0 }) { UpdateView() }
         .overlay { if let work = model.working { WorkingView(work: work) } }
         .alert("Disk Lens", isPresented: Binding { model.alert != nil } set: { if !$0 { model.alert = nil } }) { Button("Entendi") {} } message: { Text(model.alert ?? "") }
     }
@@ -89,7 +90,11 @@ struct Shell: View {
                 Text("Macintosh HD").font(.system(size: 13, weight: .semibold))
                 Meter(value: model.usedShare, color: Hue.azure.color)
                 if let estimate = model.estimate { Text("\(ByteText.size(estimate.freeBytes)) livres de \(ByteText.size(estimate.totalBytes))").detail(12) }
-                Text("Versão \(AppInfo.version)").detail(12)
+                if let release = model.updates.release {
+                    Button("Atualizar para \(release.version.description)") { model.updates.isShowing = true }.buttonStyle(Pill(kind: .soft(Theme.blueSoft, Theme.link), height: 32, wide: true)).padding(.top, 4)
+                } else {
+                    Button("Versão \(AppInfo.version)") { model.updates.isShowing = true }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.secondary).help("Procurar atualizações")
+                }
             }
             .padding(.horizontal, 10)
         }

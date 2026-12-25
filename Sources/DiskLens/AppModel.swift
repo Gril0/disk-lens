@@ -121,6 +121,7 @@ final class AppModel {
     let chat: ChatConnection
     let conversation = Conversation()
     let bridge: Bridge
+    let updates: Updates
     private var scanner: DiskScanner?
 
     /// pasta pessoal que o app analisa e pode mudar; os testes usam uma temporária
@@ -129,6 +130,7 @@ final class AppModel {
         self.home = home
         self.settle = settle
         self.ignoring = ignoring
+        updates = Updates(defaults: defaults)
         bridge = Bridge(defaults: defaults, socketPath: socketPath, tokens: tokens, port: port)
         hiddenPlaces = Set(defaults.stringArray(forKey: "iaSemLugares") ?? [])
         suggestsAlone = defaults.bool(forKey: "iaSozinha")
@@ -150,6 +152,8 @@ final class AppModel {
     }
 
     var isScanning: Bool { progress != nil }
+    /// algo que não pode ser interrompido por uma atualização
+    var isBusy: Bool { working != nil || preview != nil || deepProgress != nil || isCheckingRules }
     var places: [Place] { report?.places ?? [] }
     var openDoubts: Int { doubts.filter { $0.answer == nil }.count }
     var usedShare: Double { estimate.map { Double($0.usedBytes) / Double(max(1, $0.totalBytes)) } ?? 0 }

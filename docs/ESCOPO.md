@@ -80,6 +80,11 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 - **Dock:** só enquanto a janela está aberta. Fechar a janela não encerra o app.
 - **Início junto com o Mac:** abre só o ícone. Vem marcado nas boas-vindas, e a pessoa pode desmarcar.
 
+## Atualizações
+
+- O app procura versões novas uma vez por dia no GitHub e avisa. A pessoa pode desligar.
+- Instalar é sempre com um clique dela. Quem usa uma versão definitiva não recebe betas.
+
 ## Permissões
 
 - **Acesso Total ao Disco:** para ver o disco inteiro. O macOS não permite pedir com um botão; o app explica e abre os Ajustes no lugar certo.
