@@ -54,7 +54,7 @@ Depois do nível 1, o app sugere onde aprofundar primeiro, em vez de aplicar os 
 - **Conversa:** responde sobre o disco e traz propostas prontas para revisar.
 - **Agente:** depois da análise, sugere limpezas, tags e organização. Começa desligado, porque manda o resumo sem a pessoa perguntar. No máximo uma vez por dia.
 - **ChatGPT dentro do app:** a pessoa entra com a conta dela e usa o próprio plano. Atende a conversa e o agente.
-- **Claude pelo plugin:** a conversa acontece no Claude Code, que lê a análise e manda propostas para Revisar.
+- **Claude por extensão ou plugin:** a conversa acontece no app do Claude ou no Claude Code, que lê a análise e manda propostas para Revisar.
 - **ai-center:** agentes em outro computador da pessoa, pela rede, também só com leitura e proposta.
 - **O que a IA vê:** a pessoa libera nomes, tamanhos e lugares, e isso vale para todas. O conteúdo dos arquivos nunca é enviado.
 - Proposta que a pessoa não pediu na hora chega desmarcada e pode ser dispensada.

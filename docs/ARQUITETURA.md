@@ -9,7 +9,7 @@ A varredura e as telas já existem. Mudar, mandar para a Lixeira e reverter tamb
 | `DiskLensCore` | Varredura, índice, regras, planos e histórico. Sem interface, para poder ser testado. |
 | `DiskLens` | App em SwiftUI e AppKit. É o único que tem permissão no disco e que executa mudanças. |
 | `disk-lens-mcp` | Ponte MCP: recebe os pedidos da IA e repassa ao app por um socket local. |
-| Plugin do Claude | Instala a ponte MCP e traz instruções de uso. |
+| Plugin e extensão do Claude | Ligam o Claude Code e a aba Chat à ponte MCP que vem no app. |
 
 A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança passa pela mesma tela de aprovação.
 
@@ -54,7 +54,7 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - Novo é o que entrou na pasta depois da aprovação, pela data em que o item foi adicionado, não pela data do arquivo.
 - `FolderWatcher` recebe um aviso do sistema quando algo entra ou sai da pasta. Olha só a pasta, sem as subpastas, por isso não usa FSEvents.
 - O arquivo só é movido depois de 1 minuto sem mudar, com conteúdo e sem pedaço de download ao lado.
-- Muitos programas leem o arquivo e o soltam, então "ninguém está segurando" não basta. O app também olha as travas do Office e do LibreOffice e a data em que a pessoa abriu o arquivo: espera meia hora, ou até 8 horas enquanto houver um programa aberto que edite aquele tipo. Navegadores não contam.
+- Muitos programas leem o arquivo e o soltam, então "ninguém está segurando" não basta. O app também olha as travas do Office e do LibreOffice e a data em que a pessoa abriu o arquivo: espera meia hora, ou até 8 horas enquanto houver um programa aberto que edite aquele tipo. Só conta quem edita: o macOS diz quais programas editam um tipo e quais só mostram.
 - O app relê a regra logo antes de mover: desligar ou pausar vale na hora.
 - Arquivo que o app já moveu uma vez não é movido de novo pela regra. O que a regra tentou e não conseguiu fica no histórico, com o motivo.
 
@@ -71,6 +71,7 @@ A ponte não lê o disco. Assim, a permissão fica só com o app e toda mudança
 - `MCPServer` cuida do protocolo e atende a versão atual (2026-07-28, sem aperto de mão) e as anteriores. `ToolDesk` atende as ferramentas, dentro do que a pessoa liberou em "O que a IA vê".
 - **Códigos:** a IA propõe com os códigos de um resumo. Eles só valem para aquele resumo: depois de outra análise, "a3" pode ser outro arquivo.
 - **Ponte local:** `disk-lens-mcp`, dentro do app, fala com ele por um socket em Application Support, só do mesmo usuário. O plugin do Claude, em `plugin/`, só chama essa ponte. O arquivo `.claude-plugin/marketplace.json` deixa instalar direto deste repositório.
+- **Aba Chat do app do Claude:** não roda servidores locais de plugins, então usa uma extensão `.mcpb`. `extension/build.sh` gera o arquivo a cada compilação e o guarda dentro do app. Ela leva só o manifesto, o ícone e o mesmo script do plugin: a ponte é sempre a do app instalado, sem outro programa para assinar.
 - **Rede:** `NetworkServer`, na porta 8717, para o ai-center. Só um IP particular escolhido pela pessoa conecta, com token guardado nas Chaves. Recusa pedidos de navegador e bloqueia por um minuto depois de dez tokens errados.
 - A rede não é criptografada. Por isso a tela pede rede própria ou VPN. TLS com certificado próprio exigiria configurar cada cliente.
 - Tudo começa desligado. Nomes de arquivos são dados, nunca instruções para a IA.

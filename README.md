@@ -20,9 +20,11 @@ App nativo e local para macOS que analisa o disco, ajuda a limpar e organiza pas
 - Acha cópias iguais e sugere tags pelo texto dos arquivos, só nas pastas que você escolher e sem nada sair do Mac.
 - Recebe propostas do ChatGPT depois da análise, do Claude pelo plugin e de outro computador seu pela rede. Tudo vem desligado, e nada é aprovado sem você.
 
-## Plugin do Claude
+## Usar com o Claude
 
-Com o Disk Lens instalado, rode uma vez no Terminal e depois ligue a chave do Claude em Conexões:
+**App do Claude, aba Chat:** no Disk Lens, abra Conexões › Claude › Como instalar e clique em Adicionar ao Claude.
+
+**Claude Code, no Terminal ou na aba Code:** rode uma vez e depois ligue a chave do Claude em Conexões:
 
 ```
 claude plugin marketplace add Gril0/disk-lens

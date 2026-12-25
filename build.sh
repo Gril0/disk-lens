@@ -19,6 +19,7 @@ cp "$BIN" "$APP/Contents/MacOS/DiskLens"
 cp "$(dirname "$BIN")/disk-lens-mcp" "$APP/Contents/MacOS/disk-lens-mcp" # ponte do plugin do Claude
 mkdir -p "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+./extension/build.sh "$APP/Contents/Resources/Disk Lens.mcpb" # para a aba Chat do app do Claude
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
